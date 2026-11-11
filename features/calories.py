@@ -1,104 +1,99 @@
 import streamlit as st
-import requests
 from datetime import date
 from shared import db
 
-def get_nutrition_data(query):
-    app_id = "2298590f"
-    app_key = "9705fc9b3e97fede0990ff90c5d9bea0"
-    
-    url = "https://api.edamam.com/api/nutrition-data"
-    params = {
-        "app_id": app_id,
-        "app_key": app_key,
-        "ingr": query,
-        "nutrition-type": "logging"
-    }
-    
-    try:
-        response = requests.get(url, params=params)
-        if response.status_code == 200:
-            return response.json()
-    except Exception as e:
-        return None
-    return None
-
 def show(username):
-    st.header("Calorie Tracker")
+    st.header("Nutrition Tracker")
     
     user = db.get_user(username)
     
-    current_goal = user.get("calorie_goal", 2000)
-    new_goal = st.number_input("Daily Calorie Goal", min_value=1, value=current_goal)
+    # 1. Set Daily Goals
+    col_goal1, col_goal2 = st.columns(2)
     
-    if new_goal != current_goal:
-        user["calorie_goal"] = new_goal
+    current_cal_goal = user.get("calorie_goal", 2000)
+    current_pro_goal = user.get("protein_goal", 150)
+    
+    with col_goal1:
+        new_cal_goal = st.number_input("Daily Calorie Goal", min_value=1, value=current_cal_goal)
+    with col_goal2:
+        new_pro_goal = st.number_input("Daily Protein Goal (g)", min_value=1, value=current_pro_goal)
+    
+    if new_cal_goal != current_cal_goal or new_pro_goal != current_pro_goal:
+        user["calorie_goal"] = new_cal_goal
+        user["protein_goal"] = new_pro_goal
         db.save_user(username, user)
         
     today_str = str(date.today())
     if "calorie_log" not in user:
         user["calorie_log"] = []
         
+    # Calculate today's totals
     today_log = [entry for entry in user["calorie_log"] if entry.get("date") == today_str]
     total_calories = sum(entry.get("calories", 0) for entry in today_log)
+    total_protein = sum(entry.get("protein", 0) for entry in today_log)
     
-    st.metric("Today's Total Calories", f"{total_calories} / {user['calorie_goal']} kcal")
+    # 2. Display Progress Metrics
+    col_met1, col_met2 = st.columns(2)
     
-    progress_val = min(total_calories / user["calorie_goal"], 1.0)
-    st.progress(progress_val)
-    
-    if total_calories > user["calorie_goal"]:
-        st.warning("You have exceeded your daily calorie goal!")
+    with col_met1:
+        st.metric("Total Calories", f"{total_calories} / {user['calorie_goal']} kcal")
+        cal_prog = min(total_calories / user["calorie_goal"], 1.0)
+        st.progress(cal_prog)
+        if total_calories > user["calorie_goal"]:
+            st.warning("Calorie goal exceeded!")
+            
+    with col_met2:
+        st.metric("Total Protein", f"{total_protein} / {user['protein_goal']} g")
+        pro_prog = min(total_protein / user["protein_goal"], 1.0) if user["protein_goal"] > 0 else 0.0
+        st.progress(pro_prog)
+        if total_protein >= user["protein_goal"]:
+            st.success("Protein goal reached! 💪")
         
     st.divider()
 
+    # 3. Manual Food Entry Form
     st.subheader("Add Food")
     
-    if "searched_food" not in st.session_state:
-        st.session_state.searched_food = None
-
-    search_query = st.text_input("What did you eat?", placeholder="e.g., 1 cup milk, 2 eggs, or 100g chicken breast")
-    
-    if st.button("Search Calories"):
-        if search_query:
-            with st.spinner("Calculating calories..."):
-                data = get_nutrition_data(search_query)
-                
-                if data and data.get("calories", 0) > 0:
-                    st.session_state.searched_food = {
-                        "name": search_query.capitalize(),
-                        "calories": round(data["calories"])
-                    }
-                else:
-                    st.error("Could not find nutritional info. Check your spelling or try being more specific.")
-
-    if st.session_state.searched_food:
-        food = st.session_state.searched_food
-        st.success(f"Calculated: **{food['name']}** is **{food['calories']} kcal**")
+    with st.form("add_food_form"):
+        food_name = st.text_input("Food Name", placeholder="e.g., 1 cup milk")
         
-        if st.button("Add to Log"):
-            user["calorie_log"].append({
-                "date": today_str,
-                "name": food['name'],
-                "calories": food['calories']
-            })
-            db.save_user(username, user)
-            st.session_state.searched_food = None 
-            st.rerun()
+        col_input1, col_input2 = st.columns(2)
+        with col_input1:
+            cals = st.number_input("Calories", min_value=0, step=1)
+        with col_input2:
+            protein = st.number_input("Protein (g)", min_value=0, step=1)
+            
+        submitted = st.form_submit_button("Add to Log")
+        
+        if submitted:
+            if food_name.strip() == "":
+                st.error("Please enter a food name.")
+            else:
+                user["calorie_log"].append({
+                    "date": today_str,
+                    "name": food_name.capitalize(),
+                    "calories": cals,
+                    "protein": protein
+                })
+                db.save_user(username, user)
+                st.rerun()
 
     st.divider()
 
+    # 4. Today's Logged Foods
     st.subheader("Today's Foods")
     if not today_log:
         st.info("No foods logged today yet.")
     else:
         for i, entry in enumerate(user["calorie_log"]):
             if entry.get("date") == today_str:
-                col1, col2, col3 = st.columns([3, 1, 1])
-                col1.write(entry["name"])
-                col2.write(f"{entry['calories']} kcal")
+                col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
                 
-                if col3.button("Remove", key=f"remove_{i}"):
+                col1.write(entry["name"])
+                col2.write(f"{entry.get('calories', 0)} kcal")
+                col3.write(f"{entry.get('protein', 0)} g")
+                
+                if col4.button("Remove", key=f"remove_{i}"):
                     user["calorie_log"].pop(i)
                     db.save_user(username, user)
                     st.rerun()
