@@ -5,36 +5,40 @@ Each tab lives in its own file inside features/, so everyone can work on
 their own file without stepping on each other.
 """
 import streamlit as st
-from features import calories, chatbot, medical_files, profile, scanner
+from features import calories, chatbot, profile, scanner
+from shared import auth, db, ui
 
-st.set_page_config(page_title="SafeBite", page_icon="🥗")
-st.title("🥗 SafeBite")
+st.set_page_config(page_title="SafeBite", page_icon="🥗", layout="wide")
+ui.apply_style()
 
-# Simple login: just a username for now (no password). Firebase login comes later.
 if "username" not in st.session_state:
     st.session_state.username = ""
 
-with st.sidebar:
-    st.header("Log in")
-    name = st.text_input("Username", value=st.session_state.username)
-    if st.button("Log in") and name.strip() != "":
-        st.session_state.username = name.strip().lower()
-        st.rerun()
-    if st.session_state.username:
-        st.write("Logged in as **" + st.session_state.username + "**")
-        if st.button("Log out"):
-            st.session_state.username = ""
-            st.rerun()
-
+# Signed out: sign in / create account / forgot password.
 if not st.session_state.username:
-    st.info("Enter a username in the sidebar to get started.")
+    auth.show_page()
     st.stop()
 
 username = st.session_state.username
-tab_profile, tab_scanner, tab_calories, tab_chat, tab_files = st.tabs(
-    ["Profile", "Food Scanner", "Calories", "Symptom Checker", "Medical Files"]
-)
 
+# Top bar
+brand, who, out = st.columns([6, 3, 1.3], vertical_alignment="center")
+with brand:
+    st.markdown(ui.brand_html(), unsafe_allow_html=True)
+with who:
+    ui.user_chip(username)
+with out:
+    if st.button("Sign out", use_container_width=True):
+        st.session_state.username = ""
+        st.rerun()
+
+# The stats strip sits above the tabs but is filled in after they run,
+# so its numbers are never one click behind.
+stats_slot = st.container()
+
+tab_profile, tab_scanner, tab_calories, tab_chat = st.tabs(
+    ["Profile", "Food Scanner", "Calories", "Symptom Checker"]
+)
 with tab_profile:
     profile.show(username)
 with tab_scanner:
@@ -43,5 +47,6 @@ with tab_calories:
     calories.show(username)
 with tab_chat:
     chatbot.show(username)
-with tab_files:
-    medical_files.show(username)
+
+with stats_slot:
+    ui.stat_strip(db.get_user(username))

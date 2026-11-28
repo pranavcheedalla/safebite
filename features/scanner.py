@@ -185,15 +185,6 @@ def read_code_from_photo(photo):
 # ------------------------------------------------------------------- styling
 CSS = """
 <style>
-.sb-hero{background:linear-gradient(135deg,#0f766e 0%,#14b8a6 55%,#34d399 100%);
- border-radius:22px;padding:28px 32px;color:#fff;margin-bottom:18px;
- box-shadow:0 12px 32px rgba(20,184,166,.28)}
-.sb-hero .sb-eyebrow{font-size:12px;letter-spacing:3px;font-weight:700;opacity:.9}
-.sb-hero h1{color:#fff !important;margin:6px 0 6px;padding:0;font-size:2rem;line-height:1.2}
-.sb-hero p{margin:0;opacity:.92}
-.sb-steps{margin-top:14px}
-.sb-step{display:inline-block;background:rgba(255,255,255,.2);border-radius:999px;
- padding:4px 14px;margin:3px 8px 3px 0;font-size:.85rem;font-weight:600}
 .sb-label{font-size:12px;letter-spacing:2px;font-weight:700;opacity:.6;margin:14px 0 6px}
 .sb-verdict{border-radius:16px;padding:18px 22px;margin:12px 0;border:1px solid;
  border-left-width:9px}
@@ -246,17 +237,9 @@ def allergen_chips(allergens, user):
 
 # ---------------------------------------------------------------- page pieces
 def show_hero():
-    st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown(
-        "<div class='sb-hero'><div class='sb-eyebrow'>SAFEBITE / FOOD SCANNER</div>"
-        "<h1>A little clarity before your next bite.</h1>"
-        "<p>Scan a package, see how it matches your profile, keep what matters.</p>"
-        "<div class='sb-steps'><span class='sb-step'>1 · Find product</span>"
-        "<span class='sb-step'>2 · Review result</span>"
-        "<span class='sb-step'>3 · Save to history</span></div></div>",
-        unsafe_allow_html=True,
-    )
-
+    st.markdown(CSS, unsafe_allow_html=True)   # keep: the verdict and chip styles need it
+    st.subheader("Food scanner")
+    st.caption("Check a barcode against your allergies, medications and foods to avoid.")
 
 def show_profile_summary(user):
     fields = (("allergies", "🥜", "allergies"), ("medications", "💊", "medications"),
