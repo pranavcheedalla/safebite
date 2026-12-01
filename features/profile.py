@@ -14,6 +14,38 @@ COMMON_ALLERGIES = ["peanuts", "milk", "eggs", "soy", "wheat", "shellfish"]
 SEVERITY = ["Mild", "Moderate", "Severe"]
 BLOOD_TYPES = ["Not set", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
 
+# Saved lowercase (the scanner reads lowercase names). The label is only for display.
+COMMON_MEDICATIONS = {
+    "acetaminophen": "Acetaminophen (Tylenol)",
+    "ibuprofen": "Ibuprofen (Advil, Motrin)",
+    "aspirin": "Aspirin (Bayer, Ecotrin)",
+    "naproxen": "Naproxen (Aleve)",
+    "amoxicillin": "Amoxicillin (Amoxil)",
+    "penicillin": "Penicillin (Pen-Vee K)",
+    "lisinopril": "Lisinopril (Zestril, Prinivil)",
+    "amlodipine": "Amlodipine (Norvasc)",
+    "metformin": "Metformin (Glucophage)",
+    "atorvastatin": "Atorvastatin (Lipitor)",
+    "levothyroxine": "Levothyroxine (Synthroid, Levoxyl)",
+    "omeprazole": "Omeprazole (Prilosec)",
+    "albuterol": "Albuterol (Ventolin, ProAir)",
+    "cetirizine": "Cetirizine (Zyrtec)",
+    "loratadine": "Loratadine (Claritin)",
+    "diphenhydramine": "Diphenhydramine (Benadryl)",
+    "vitamin d": "Vitamin D (Drisdol)",
+}
+PICK_ONE = "Choose one..."
+
+
+def _fill_from_picker(picker_key, value_key):
+    """Picking a common item fills the text box below it."""
+    choice = st.session_state[picker_key]
+    st.session_state[value_key] = "" if choice == PICK_ONE else choice
+
+
+def _reset_picker(picker_key):
+    st.session_state[picker_key] = PICK_ONE
+
 
 def _render_profile_details(username, user):
     details = user.get("profile_details", {})
@@ -84,7 +116,9 @@ def _render_profile_details(username, user):
         st.rerun()
 
 
-def _render_list(username, user, label, field, details_field=None):
+def _render_list(username, user, label, field, details_field=None, common=None):
+    """common -- optional {saved_lowercase_name: display_label} for a dropdown
+    of common items. Picking one fills the text box below it."""
     st.subheader(label)
     items = user.get(field, [])
     details = user.setdefault(details_field, {}) if details_field else {}
@@ -94,19 +128,66 @@ def _render_list(username, user, label, field, details_field=None):
         "Foods to avoid": "Food to avoid",
     }.get(label, label)
 
+    picker_key = f"profile_common_{field}"
+    value_key = f"profile_value_{field}"
+    sev_key = f"profile_severity_{field}"
+    reaction_key = f"profile_reaction_{field}"
+    dose_key = f"profile_dose_{field}"
+    freq_key = f"profile_frequency_{field}"
+    clear_key = f"profile_clear_{field}"
+
+    # After a successful add, empty the form before its boxes are drawn so a
+    # leftover dose or reaction is never attached to the next item.
+    if common and st.session_state.pop(clear_key, False):
+        st.session_state[value_key] = ""
+        if field == "allergies":
+            st.session_state[sev_key] = "Moderate"
+            st.session_state[reaction_key] = ""
+        elif field == "medications":
+            st.session_state[dose_key] = ""
+            st.session_state[freq_key] = ""
+
+    if common:
+        st.selectbox(
+            f"Choose a common {item_label.lower()}",
+            [PICK_ONE] + list(common),
+            format_func=lambda key: key if key == PICK_ONE else common[key],
+            key=picker_key,
+            on_change=_fill_from_picker,
+            args=(picker_key, value_key),
+        )
+
     with st.form(f"profile_add_{field}"):
-        value = st.text_input(item_label)
+        if common:
+            value = st.text_input(
+                f"{item_label} (pick one above or type your own)", key=value_key
+            )
+        else:
+            value = st.text_input(item_label)
         severity = None
         reaction = None
         dose = None
         frequency = None
         if field == "allergies":
-            severity = st.selectbox("Severity", SEVERITY, index=1)
-            reaction = st.text_input("Reaction")
+            if common:
+                st.session_state.setdefault(sev_key, "Moderate")
+                severity = st.selectbox("Severity", SEVERITY, key=sev_key)
+            else:
+                severity = st.selectbox("Severity", SEVERITY, index=1)
+            reaction = st.text_input(
+                "Reaction", key=reaction_key if common else None
+            )
         elif field == "medications":
-            dose = st.text_input("Dose")
-            frequency = st.text_input("How often")
-        submitted = st.form_submit_button("Add")
+            dose = st.text_input("Dose", key=dose_key if common else None)
+            frequency = st.text_input(
+                "How often", key=freq_key if common else None
+            )
+        if common:
+            submitted = st.form_submit_button(
+                "Add", on_click=_reset_picker, args=(picker_key,)
+            )
+        else:
+            submitted = st.form_submit_button("Add")
 
     if submitted:
         item = value.strip().lower()
@@ -127,6 +208,7 @@ def _render_list(username, user, label, field, details_field=None):
                     "frequency": frequency.strip(),
                 }
             db.save_user(username, user)
+            st.session_state[clear_key] = True
             st.rerun()
 
     for index, item in enumerate(items):
@@ -183,27 +265,13 @@ def show(username):
 
     _render_profile_details(username, user)
 
-    st.subheader("Common allergies")
-    common = st.selectbox(
-        "Choose a common allergy",
-        ["Choose one..."] + COMMON_ALLERGIES,
-        key="profile_common_allergy",
-    )
-    if st.button("Add common allergy", key="profile_add_common_allergy"):
-        if common == "Choose one...":
-            st.error("Choose an allergy first.")
-        elif common in user["allergies"]:
-            st.info(f"{common.capitalize()} is already on your allergy list.")
-        else:
-            user["allergies"].append(common)
-            db.save_user(username, user)
-            st.rerun()
-
     _render_list(
-        username, user, "Allergies", "allergies", "allergy_details"
+        username, user, "Allergies", "allergies", "allergy_details",
+        common={name: name for name in COMMON_ALLERGIES},
     )
     _render_list(
-        username, user, "Medications", "medications", "medication_details"
+        username, user, "Medications", "medications", "medication_details",
+        common=COMMON_MEDICATIONS,
     )
     _render_list(username, user, "Foods to avoid", "avoid_foods")
 
