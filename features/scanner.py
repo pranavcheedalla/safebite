@@ -90,10 +90,22 @@ def check_food(product, user):
         if reason not in reasons:
             reasons.append(reason)
 
+    if not any([
+        user.get("allergies"),
+        user.get("medications"),
+        user.get("avoid_foods"),
+    ]):
+        raise_level("caution")
+        add(
+            "No personal restrictions are saved. "
+            "A personalized assessment cannot be completed."
+        )
+
     ingredients = (product.get("ingredients") or "").lower()
     allergens = [str(a).lower() for a in (product.get("allergens") or [])]
     traces = [str(a).lower() for a in (product.get("traces") or [])]
     searchable = ingredients + ", " + ", ".join(allergens)
+    name_searchable = (product.get("name") or "").lower()
     trace_text = ", ".join(traces)
 
     if not ingredients.strip() and not allergens and not traces:
@@ -109,13 +121,36 @@ def check_food(product, user):
             else:
                 add(f"Contains {hit}, a source of {allergy} (on your allergy list).")
         else:
-            trace_hit = find_match(allergy, trace_text)
-            if trace_hit:
-                raise_level("caution")
-                details = user.get("allergy_details", {}).get(allergy.strip().lower(), {})
-                severity = str(details.get("severity", "")).strip()
-                severity_note = f" Your allergy is marked {severity.lower()}." if severity else ""
-                add(f"May contain {trace_hit}, a possible source of {allergy}.{severity_note}")
+            name_hit = find_match(allergy, name_searchable)
+            if name_hit:
+                raise_level("avoid")
+                add(
+                    f"Product name suggests {name_hit}, which matches your allergy list. "
+                    "Verify the physical product label."
+                )
+            else:
+                trace_hit = find_match(allergy, trace_text)
+                if trace_hit:
+                    details = user.get("allergy_details", {}).get(allergy.strip().lower(), {})
+                    severity = str(
+                        details.get("severity", "")
+                    ).strip().lower()
+
+                    if severity == "severe":
+                        raise_level("avoid")
+                    else:
+                        raise_level("caution")
+
+                    severity_note = (
+                        f" Your allergy is marked {severity}."
+                        if severity else ""
+                    )
+
+                    add(
+                        f"May contain {trace_hit}, "
+                        f"a possible source of {allergy}."
+                        f"{severity_note}"
+                    )
 
     for medication in user.get("medications", []):
         for drug, pairs in FOOD_DRUG_INTERACTIONS.items():
@@ -399,7 +434,7 @@ def save_scan(username, user, code, product, level, reasons):
             "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
         })
         db.save_user(username, user)
-        st.rerun()
+        st.rerun(scope="fragment")
 
 
 def show_product(username, user, code, product):
@@ -438,7 +473,7 @@ def show_product(username, user, code, product):
         if st.button("Clear result", key=f"clear_result_{username}",
                      use_container_width=True):
             st.session_state.pop(f"scanner_product_{username}", None)
-            st.rerun()
+            st.rerun(scope="fragment")
 
 
 def show_recent_scans(username, user):
@@ -458,7 +493,7 @@ def show_recent_scans(username, user):
                 history = user.setdefault("scan_history", [])
                 history[:] = [h for h in history if h is not item]
                 db.save_user(username, user)
-                st.rerun()
+                st.rerun(scope="fragment")
 
         confirm_key = f"confirm_clear_scans_{username}"
         if st.button("Clear history", key=f"clear_scans_{username}",
@@ -472,11 +507,11 @@ def show_recent_scans(username, user):
                 user["scan_history"] = []
                 db.save_user(username, user)
                 st.session_state.pop(confirm_key, None)
-                st.rerun()
+                st.rerun(scope="fragment")
             if no.button("Cancel", key=f"clear_scans_no_{username}",
                           use_container_width=True):
                 st.session_state.pop(confirm_key, None)
-                st.rerun()
+                st.rerun(scope="fragment")
 
 
 def show_empty_state():

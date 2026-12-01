@@ -17,6 +17,29 @@ from shared import auth, db, supabase_client, ui
 st.set_page_config(page_title="SafeBite", page_icon="🥗", layout="wide")
 ui.apply_style()
 
+
+@st.fragment
+def show_dashboard(username):
+    ui.stat_strip(db.get_user(username))
+    tab_profile, tab_scanner, tab_calories, tab_chat = st.tabs(
+        ["Profile", "Food Scanner", "Calories", "Symptom Checker"],
+        key="safebite_main_tabs",
+        on_change="rerun",
+    )
+    if tab_profile.open:
+        with tab_profile:
+            profile.show(username)
+    if tab_scanner.open:
+        with tab_scanner:
+            scanner.show(username)
+    if tab_calories.open:
+        with tab_calories:
+            calories.show(username)
+    if tab_chat.open:
+        with tab_chat:
+            chatbot.show(username)
+
+
 page = st.empty()
 auth.handle_auth_callback()
 
@@ -78,23 +101,8 @@ with page.container():
                 )
             st.rerun()
 
-    stats_slot = st.container()
-
     try:
-        tab_profile, tab_scanner, tab_calories, tab_chat = st.tabs(
-            ["Profile", "Food Scanner", "Calories", "Symptom Checker"]
-        )
-        with tab_profile:
-            profile.show(username)
-        with tab_scanner:
-            scanner.show(username)
-        with tab_calories:
-            calories.show(username)
-        with tab_chat:
-            chatbot.show(username)
-
-        with stats_slot:
-            ui.stat_strip(db.get_user(username))
+        show_dashboard(username)
     except db.ProfileStorageError as exc:
         st.error(str(exc))
         st.stop()

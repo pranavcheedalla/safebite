@@ -18,6 +18,24 @@ class ScannerMatchingTests(unittest.TestCase):
         self.assertEqual(level, "avoid")
         self.assertTrue(reasons)
 
+    def test_all_matching_saved_allergies_are_reported_from_ingredients(self):
+        allergies = ["milk", "peanut", "pork", "egg"]
+        level, reasons = check_food(
+            {
+                "ingredients": "milk powder, peanuts, pork, eggs",
+                "allergens": [],
+                "traces": [],
+            },
+            {"allergies": allergies, "medications": [], "avoid_foods": []},
+        )
+
+        self.assertEqual(level, "avoid")
+        for allergy in allergies:
+            self.assertTrue(
+                any(f"Contains {allergy}" in reason for reason in reasons),
+                f"Expected an ingredient match for {allergy!r}.",
+            )
+
     def test_eggplant_does_not_match_egg(self):
         level, reasons = check_food(
             {"ingredients": "eggplant, salt", "allergens": [], "traces": []},
@@ -26,7 +44,7 @@ class ScannerMatchingTests(unittest.TestCase):
         self.assertEqual(level, "safe")
         self.assertEqual(reasons, [])
 
-    def test_cross_contact_is_caution_not_avoid(self):
+    def test_severe_cross_contact_is_avoid(self):
         level, reasons = check_food(
             {"ingredients": "oats, sugar", "allergens": [], "traces": ["milk"]},
             {
@@ -36,8 +54,9 @@ class ScannerMatchingTests(unittest.TestCase):
                 "allergy_details": {"milk": {"severity": "Severe"}},
             },
         )
-        self.assertEqual(level, "caution")
+        self.assertEqual(level, "avoid")
         self.assertTrue(any("May contain milk" in reason for reason in reasons))
+        self.assertTrue(any("allergy is marked severe" in reason for reason in reasons))
 
     def test_missing_data_is_caution(self):
         level, reasons = check_food(
@@ -46,6 +65,31 @@ class ScannerMatchingTests(unittest.TestCase):
         )
         self.assertEqual(level, "caution")
         self.assertTrue(any("no ingredient or allergen" in reason for reason in reasons))
+
+    def test_allergy_match_in_product_name_is_avoid_when_ingredients_are_missing(self):
+        level, reasons = check_food(
+            {
+                "name": "Pork sausage links",
+                "ingredients": "",
+                "allergens": [],
+                "traces": [],
+            },
+            {"allergies": ["pork"], "medications": [], "avoid_foods": []},
+        )
+        self.assertEqual(level, "avoid")
+        self.assertTrue(any("Product name suggests pork" in reason for reason in reasons))
+
+    def test_no_personal_restrictions_is_caution(self):
+        level, reasons = check_food(
+            {"ingredients": "oats, sugar", "allergens": [], "traces": []},
+            {"allergies": [], "medications": [], "avoid_foods": []},
+        )
+        self.assertEqual(level, "caution")
+        self.assertIn(
+            "No personal restrictions are saved. "
+            "A personalized assessment cannot be completed.",
+            reasons,
+        )
 
     def test_allergy_overrides_caution(self):
         level, _ = check_food(

@@ -81,7 +81,7 @@ def _render_profile_details(username, user):
             "diet": diet.strip(),
         }
         db.save_user(username, user)
-        st.rerun()
+        st.rerun(scope="fragment")
 
 
 def _render_list(username, user, label, field, details_field=None):
@@ -127,7 +127,7 @@ def _render_list(username, user, label, field, details_field=None):
                     "frequency": frequency.strip(),
                 }
             db.save_user(username, user)
-            st.rerun()
+            st.rerun(scope="fragment")
 
     for index, item in enumerate(items):
         name, remove = st.columns([5, 1])
@@ -156,7 +156,7 @@ def _render_list(username, user, label, field, details_field=None):
             if details_field:
                 details.pop(item, None)
             db.save_user(username, user)
-            st.rerun()
+            st.rerun(scope="fragment")
 
     if not items:
         st.caption(f"No {label.lower()} added yet.")
@@ -197,7 +197,7 @@ def show(username):
         else:
             user["allergies"].append(common)
             db.save_user(username, user)
-            st.rerun()
+            st.rerun(scope="fragment")
 
     _render_list(
         username, user, "Allergies", "allergies", "allergy_details"
@@ -220,4 +220,4 @@ def show(username):
     if save_goal:
         user["calorie_goal"] = int(goal)
         db.save_user(username, user)
-        st.rerun()
+        st.rerun(scope="fragment")

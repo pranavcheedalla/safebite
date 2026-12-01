@@ -84,7 +84,7 @@ def show(username):
             })
             db.save_user(username, user)
             st.session_state.searched_food = None 
-            st.rerun()
+            st.rerun(scope="fragment")
 
     st.divider()
 
@@ -101,4 +101,4 @@ def show(username):
                 if col3.button("Remove", key=f"remove_{i}"):
                     user["calorie_log"].pop(i)
                     db.save_user(username, user)
-                    st.rerun()
+                    st.rerun(scope="fragment")
