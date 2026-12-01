@@ -113,7 +113,7 @@ def _render_profile_details(username, user):
             "diet": diet.strip(),
         }
         db.save_user(username, user)
-        st.rerun()
+        st.rerun(scope="fragment")
 
 
 def _render_list(username, user, label, field, details_field=None, common=None):
@@ -238,7 +238,7 @@ def _render_list(username, user, label, field, details_field=None, common=None):
             if details_field:
                 details.pop(item, None)
             db.save_user(username, user)
-            st.rerun()
+            st.rerun(scope="fragment")
 
     if not items:
         st.caption(f"No {label.lower()} added yet.")

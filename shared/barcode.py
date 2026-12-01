@@ -9,6 +9,57 @@ import requests
 API_URL = "https://world.openfoodfacts.org/api/v2/product/{}.json"
 
 
+def lookup_barcode_status(code):
+    """Return (product, status), where status is ok, not_found, invalid or network."""
+    code = code.strip()
+    if code == "":
+        return None, "invalid"
+
+    try:
+        response = requests.get(
+            API_URL.format(code),
+            headers={"User-Agent": "SafeBite-StudentProject/1.0"},
+            timeout=10,
+        )
+        data = response.json()
+    except Exception:
+        return None, "network"
+
+    if data.get("status") != 1:
+        return None, "not_found"
+
+    product = data["product"]
+    nutrients = product.get("nutriments", {})
+
+    # Allergen and trace tags look like "en:peanuts", so remove the "en:" prefix.
+    allergens = []
+    tags = product.get("allergens_tags", [])
+    for i in range(len(tags)):
+        tag = tags[i]
+        if ":" in tag:
+            tag = tag.split(":")[1]
+        allergens.append(tag.replace("-", " "))
+
+    traces = []
+    for tag in product.get("traces_tags", []):
+        if ":" in tag:
+            tag = tag.split(":")[1]
+        trace = tag.replace("-", " ").strip()
+        if trace:
+            traces.append(trace)
+
+    return {
+        "name": product.get("product_name") or "Unknown product",
+        "ingredients": (product.get("ingredients_text") or "").lower(),
+        "allergens": allergens,
+        "traces": traces,
+        "calories_per_100g": nutrients.get("energy-kcal_100g"),
+        "calories_per_serving": nutrients.get("energy-kcal_serving"),
+        "serving_size": product.get("serving_size"),
+        "image_url": product.get("image_url"),
+    }, "ok"
+
+
 def lookup_barcode(code):
     """
     Looks up a barcode. Returns a dict like:
@@ -22,44 +73,8 @@ def lookup_barcode(code):
     }
     Returns None if the product isn't found or the request fails.
     """
-    code = code.strip()
-    if code == "":
-        return None
-
-    try:
-        response = requests.get(
-            API_URL.format(code),
-            headers={"User-Agent": "SafeBite-StudentProject/1.0"},
-            timeout=10,
-        )
-        data = response.json()
-    except Exception:
-        return None
-
-    if data.get("status") != 1:
-        return None
-
-    product = data["product"]
-    nutrients = product.get("nutriments", {})
-
-    # Allergen tags look like "en:peanuts", so remove the "en:" part
-    allergens = []
-    tags = product.get("allergens_tags", [])
-    for i in range(len(tags)):
-        tag = tags[i]
-        if ":" in tag:
-            tag = tag.split(":")[1]
-        allergens.append(tag.replace("-", " "))
-
-    return {
-        "name": product.get("product_name") or "Unknown product",
-        "ingredients": (product.get("ingredients_text") or "").lower(),
-        "allergens": allergens,
-        "calories_per_100g": nutrients.get("energy-kcal_100g"),
-        "calories_per_serving": nutrients.get("energy-kcal_serving"),
-        "serving_size": product.get("serving_size"),
-        "image_url": product.get("image_url"),
-    }
+    product, _ = lookup_barcode_status(code)
+    return product
 
 
 def read_barcode_from_image(image):

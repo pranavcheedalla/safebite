@@ -231,4 +231,4 @@ def show(username):
             reply = make_reply(text, username)
             st.session_state.chat_messages.append({"role": "user", "content": text})
             st.session_state.chat_messages.append({"role": "assistant", "content": reply})
-        st.rerun()
+        st.rerun(scope="fragment")

@@ -2,3 +2,5 @@ streamlit
 requests
 pillow
 pyzbar
+supabase>=2,<3
+httpx
