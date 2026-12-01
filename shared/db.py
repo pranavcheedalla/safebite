@@ -1,16 +1,12 @@
-"""
-Shared data storage. Everyone uses these functions, so DON'T change how they work
-without telling the team.
+"""Per-user profile storage in Supabase Postgres."""
+import httpx
+from postgrest.exceptions import APIError
 
-Right now data is saved to a local JSON file (data/users.json) so the app works
-with zero setup. Later we can swap these functions to use Firebase and nobody
-else's code has to change.
-"""
-import json
-import os
+from shared import supabase_client
 
-DATA_FOLDER = "data"
-DATA_FILE = os.path.join(DATA_FOLDER, "users.json")
+
+class ProfileStorageError(RuntimeError):
+    """Raised when the authenticated user's profile cannot be read or saved."""
 
 
 def empty_user():
@@ -25,39 +21,57 @@ def empty_user():
     }
 
 
-def load_all():
-    if not os.path.exists(DATA_FILE):
-        return {}
-    with open(DATA_FILE, "r") as file:
-        return json.load(file)
+def _with_defaults(user):
+    result = dict(user or {})
+    for key, value in empty_user().items():
+        if key not in result:
+            result[key] = value
+    return result
 
 
-def save_all(all_users):
-    os.makedirs(DATA_FOLDER, exist_ok=True)
-    with open(DATA_FILE, "w") as file:
-        json.dump(all_users, file, indent=2)
+def get_user(username=None):
+    """Fetch the profile belonging to the authenticated session.
 
-
-def get_user(username):
-    """Returns this user's data. Creates a blank profile if they're new."""
-    if username == "":
-        return empty_user()
-    all_users = load_all()
-    if username not in all_users:
-        all_users[username] = empty_user()
-        save_all(all_users)
-    user = all_users[username]
-    # Fill in any fields added after the user was created
-    defaults = empty_user()
-    for key in defaults:
-        if key not in user:
-            user[key] = defaults[key]
-    return user
+    username remains an optional compatibility argument for existing feature
+    call sites. Ownership is always derived from the Supabase auth session.
+    """
+    user_id = supabase_client.authenticated_user_id()
+    client = supabase_client.authenticated_client()
+    try:
+        response = (
+            client.table("user_profiles")
+            .select("data")
+            .eq("user_id", user_id)
+            .execute()
+        )
+    except (APIError, httpx.HTTPError) as exc:
+        raise ProfileStorageError(
+            "Could not load your profile from Supabase. Check the connection and database setup."
+        ) from exc
+    rows = response.data or []
+    if not rows:
+        profile = empty_user()
+        try:
+            client.table("user_profiles").upsert(
+                {"user_id": user_id, "data": profile}
+            ).execute()
+        except (APIError, httpx.HTTPError) as exc:
+            raise ProfileStorageError(
+                "Could not create your profile in Supabase. Check that the database schema is installed."
+            ) from exc
+        return profile
+    return _with_defaults(rows[0].get("data"))
 
 
 def save_user(username, user):
-    if username == "":
-        return
-    all_users = load_all()
-    all_users[username] = user
-    save_all(all_users)
+    """Save a profile under the authenticated user's ID; RLS enforces ownership."""
+    user_id = supabase_client.authenticated_user_id()
+    client = supabase_client.authenticated_client()
+    try:
+        client.table("user_profiles").upsert(
+            {"user_id": user_id, "data": _with_defaults(user)}
+        ).execute()
+    except (APIError, httpx.HTTPError) as exc:
+        raise ProfileStorageError(
+            "Could not save your profile to Supabase. Check the connection and database setup."
+        ) from exc

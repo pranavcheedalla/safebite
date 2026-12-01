@@ -4,49 +4,97 @@ Main app. Run with:  streamlit run app.py
 Each tab lives in its own file inside features/, so everyone can work on
 their own file without stepping on each other.
 """
+import httpx
 import streamlit as st
+try:
+    from gotrue.errors import AuthError
+except ImportError:
+    from supabase_auth.errors import AuthError
+
 from features import calories, chatbot, profile, scanner
-from shared import auth, db, ui
+from shared import auth, db, supabase_client, ui
 
 st.set_page_config(page_title="SafeBite", page_icon="🥗", layout="wide")
 ui.apply_style()
 
-if "username" not in st.session_state:
-    st.session_state.username = ""
+page = st.empty()
+auth.handle_auth_callback()
 
-# Signed out: sign in / create account / forgot password.
-if not st.session_state.username:
-    auth.show_page()
-    st.stop()
+page_error = None
+try:
+    signed_in_user = auth.get_signed_in_user()
+except AuthError:
+    auth.clear_user_state()
+    st.session_state["auth_notice"] = "Your session ended. Sign in again to continue."
+    signed_in_user = None
+except httpx.HTTPError:
+    signed_in_user = None
+    page_error = (
+        "SafeBite could not reach Supabase to verify your session. "
+        "Check your connection and reload."
+    )
+except supabase_client.SupabaseConfigurationError as exc:
+    signed_in_user = None
+    page_error = str(exc)
 
-username = st.session_state.username
+if page_error:
+    page_route = "error"
+elif signed_in_user:
+    page_route = "app"
+else:
+    page_route = "auth"
 
-# Top bar
-brand, who, out = st.columns([6, 3, 1.3], vertical_alignment="center")
-with brand:
-    st.markdown(ui.brand_html(), unsafe_allow_html=True)
-with who:
-    ui.user_chip(username)
-with out:
-    if st.button("Sign out", use_container_width=True):
-        st.session_state.username = ""
-        st.rerun()
+if st.session_state.get("_safebite_page_route") != page_route:
+    page.empty()
+st.session_state["_safebite_page_route"] = page_route
 
-# The stats strip sits above the tabs but is filled in after they run,
-# so its numbers are never one click behind.
-stats_slot = st.container()
+with page.container():
+    if page_error:
+        st.error(page_error)
+        st.stop()
 
-tab_profile, tab_scanner, tab_calories, tab_chat = st.tabs(
-    ["Profile", "Food Scanner", "Calories", "Symptom Checker"]
-)
-with tab_profile:
-    profile.show(username)
-with tab_scanner:
-    scanner.show(username)
-with tab_calories:
-    calories.show(username)
-with tab_chat:
-    chatbot.show(username)
+    if page_route == "auth":
+        auth.show_page()
+        st.stop()
 
-with stats_slot:
-    ui.stat_strip(db.get_user(username))
+    username = (signed_in_user.get("display_name") or
+                signed_in_user.get("email", "").split("@", 1)[0] or
+                signed_in_user["id"][:8])
+
+    brand, who, out = st.columns([6, 3, 1.3], vertical_alignment="center")
+    with brand:
+        st.markdown(ui.brand_html(), unsafe_allow_html=True)
+    with who:
+        ui.user_chip(username)
+    with out:
+        if st.button("Sign out", use_container_width=True):
+            try:
+                auth.sign_out()
+            except (AuthError, httpx.HTTPError,
+                    supabase_client.SupabaseConfigurationError):
+                auth.clear_user_state()
+                st.session_state["auth_notice"] = (
+                    "You were signed out on this device, but Supabase could not revoke the remote session."
+                )
+            st.rerun()
+
+    stats_slot = st.container()
+
+    try:
+        tab_profile, tab_scanner, tab_calories, tab_chat = st.tabs(
+            ["Profile", "Food Scanner", "Calories", "Symptom Checker"]
+        )
+        with tab_profile:
+            profile.show(username)
+        with tab_scanner:
+            scanner.show(username)
+        with tab_calories:
+            calories.show(username)
+        with tab_chat:
+            chatbot.show(username)
+
+        with stats_slot:
+            ui.stat_strip(db.get_user(username))
+    except db.ProfileStorageError as exc:
+        st.error(str(exc))
+        st.stop()

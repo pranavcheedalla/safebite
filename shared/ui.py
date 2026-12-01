@@ -101,6 +101,10 @@ button[kind="primary"] p, button[kind="primaryFormSubmit"] p { color: #FFFCF5 !i
 .sbx-form-top { margin-top: 6vh; }
 .sbx-form-top h2 { margin: 0 0 .2rem; font-size: 2.1rem; }
 .sbx-sub { color: var(--muted); margin-bottom: 1.1rem; }
+.sbx-auth-switch { display: flex; align-items: center; gap: .75rem; color: var(--muted);
+  font-size: .88rem; margin: 1.25rem 0 .65rem; }
+.sbx-auth-switch::before, .sbx-auth-switch::after {
+  content: ""; height: 1px; background: var(--soft); flex: 1; }
 </style>
 """.replace("GRAIN_URL", GRAIN)
 
