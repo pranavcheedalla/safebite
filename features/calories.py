@@ -103,17 +103,10 @@ def search_usda_foods(query, api_key):
 
 
 def show(username):
-    st.header("Calorie & Protein Tracker")
+    ui.section("Calories & Protein", "Log what you eat. Anything matching your allergies is flagged before it's added.",
+               eyebrow="Track")
 
     user = db.get_user(username)
-
-    # Calorie goal
-    current_goal = user.get("calorie_goal", 2000)
-    new_goal = st.number_input("Daily Calorie Goal", min_value=1, value=current_goal)
-
-    if new_goal != current_goal:
-        user["calorie_goal"] = new_goal
-        db.save_user(username, user)
 
     today_str = str(date.today())
     if "calorie_log" not in user:
@@ -125,22 +118,28 @@ def show(username):
     total_calories = round(sum(entry.get("calories", 0) for entry in today_log))
     total_protein = round(sum(entry.get("protein", 0) for entry in today_log), 1)
 
-    col_met1, col_met2 = st.columns(2)
-    with col_met1:
-        goal = user.get("calorie_goal", 2000)
-        st.metric("Today's Total Calories", f"{total_calories} / {goal} kcal")
-        progress_val = min(total_calories / goal, 1.0)
-        st.progress(progress_val)
-        if total_calories > goal:
-            st.warning("You have exceeded your daily calorie goal!")
-
-    with col_met2:
-        st.metric("Today's Total Protein", f"{total_protein} g")
-
-    st.divider()
+    tiles_col, goal_col = st.columns([3, 1], vertical_alignment="bottom")
+    with goal_col:
+        # Calorie goal (the only place it's edited)
+        current_goal = int(user.get("calorie_goal") or 2000)
+        new_goal = st.number_input("Daily calorie goal", min_value=800, max_value=6000,
+                                   value=max(800, min(6000, current_goal)), step=100)
+        if new_goal != current_goal:
+            user["calorie_goal"] = new_goal
+            db.save_user(username, user)
+    goal = new_goal
+    kcal_left = goal - total_calories
+    with tiles_col:
+        ui.tiles([
+            {"label": "Calories today", "value": total_calories, "unit": f"/ {goal} kcal",
+             "progress": total_calories / goal,
+             "sub": f"{kcal_left} kcal left" if kcal_left >= 0 else f"{-kcal_left} kcal over your goal"},
+            {"label": "Protein today", "value": total_protein, "unit": "g",
+             "sub": f"{len(today_log)} food{'s' if len(today_log) != 1 else ''} logged"},
+        ])
 
     # --- API Food Search & Log ---
-    st.subheader("Search & Add Food")
+    st.subheader("Add food")
 
     try:
         api_key = st.secrets.get("USDA_API_KEY", "")
@@ -230,24 +229,23 @@ def show(username):
             st.session_state.search_results = []
             st.rerun()
 
-    st.divider()
-
     # --- Today's Foods List ---
-    st.subheader("Today's Foods")
+    st.subheader("Today's food")
     if not today_log:
-        st.info("No foods logged today yet.")
+        ui.card("Today's food", [], empty="Nothing logged yet today. Search for a food above to add it.")
     else:
-        for i, entry in enumerate(user["calorie_log"]):
-            if entry.get("date") == today_str:
-                col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
+        with st.container(key="sbx-card-today-food"):
+            for i, entry in enumerate(user["calorie_log"]):
+                if entry.get("date") == today_str:
+                    col1, col2, col3, col4 = st.columns([3, 1, 1, 1], vertical_alignment="center")
 
-                col1.write(entry.get("name", "Unknown"))
-                if entry.get("allergens"):
-                    col1.markdown(f":red[**⚠️ Contains {', '.join(entry['allergens'])}**]")
-                col2.write(f"{entry.get('calories', 0)} kcal")
-                col3.write(f"{entry.get('protein', 0)} g")
+                    col1.write(entry.get("name", "Unknown"))
+                    if entry.get("allergens"):
+                        col1.markdown(f":red[**⚠️ Contains {', '.join(entry['allergens'])}**]")
+                    col2.write(f"{entry.get('calories', 0)} kcal")
+                    col3.write(f"{entry.get('protein', 0)} g")
 
-                if col4.button("Remove", key=f"remove_{i}"):
-                    user["calorie_log"].pop(i)
-                    db.save_user(username, user)
-                    st.rerun()
+                    if col4.button("Remove", key=f"remove_{i}"):
+                        user["calorie_log"].pop(i)
+                        db.save_user(username, user)
+                        st.rerun()

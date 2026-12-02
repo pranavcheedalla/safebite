@@ -7,7 +7,7 @@ reads the lowercase allergy and medication names saved here.
 from datetime import date
 
 import streamlit as st
-from shared import db
+from shared import db, ui
 
 
 COMMON_ALLERGIES = ["peanuts", "milk", "eggs", "soy", "wheat", "shellfish"]
@@ -245,7 +245,8 @@ def _render_list(username, user, label, field, details_field=None, common=None):
 
 
 def show(username):
-    st.header("My Profile")
+    ui.section("My profile", "Every check in SafeBite (scans, meals, symptoms) uses what you save here.",
+               eyebrow="You")
     user = db.get_user(username)
 
     alerts = [
@@ -253,39 +254,25 @@ def show(username):
         if str(scan.get("level", "")).lower() != "safe"
     ]
     if alerts:
-        st.warning(f"You have {len(alerts)} food scan alert(s) to review.")
+        items = []
         for scan in alerts:
-            name = scan.get("name", "Unknown food")
-            level = scan.get("level", "unknown")
-            st.write(f"- **{name}** — {level}")
-            for reason in scan.get("reasons", []):
-                st.caption(reason)
-    else:
-        st.success("No food scan alerts.")
+            reasons = "; ".join(scan.get("reasons", []))
+            text = f"{scan.get('name', 'Unknown food')}" + (f": {reasons}" if reasons else "")
+            items.append((text, str(scan.get("level", ""))))
+        worst = "avoid" if any(s.get("level") == "avoid" for s in alerts) else "caution"
+        ui.alert(worst, f"{len(alerts)} food scan alert{'s' if len(alerts) != 1 else ''} to review", items)
 
-    _render_profile_details(username, user)
-
-    _render_list(
-        username, user, "Allergies", "allergies", "allergy_details",
-        common={name: name for name in COMMON_ALLERGIES},
-    )
-    _render_list(
-        username, user, "Medications", "medications", "medication_details",
-        common=COMMON_MEDICATIONS,
-    )
-    _render_list(username, user, "Foods to avoid", "avoid_foods")
-
-    st.subheader("Daily calories")
-    with st.form("profile_calorie_goal"):
-        goal = st.number_input(
-            "Calories per day",
-            min_value=800,
-            max_value=6000,
-            value=max(800, min(6000, int(user.get("calorie_goal", 2000)))),
-            step=100,
+    details_col, lists_col = st.columns(2, gap="large")
+    with details_col:
+        _render_profile_details(username, user)
+    with lists_col:
+        _render_list(
+            username, user, "Allergies", "allergies", "allergy_details",
+            common={name: name for name in COMMON_ALLERGIES},
         )
-        save_goal = st.form_submit_button("Save calorie goal")
-    if save_goal:
-        user["calorie_goal"] = int(goal)
-        db.save_user(username, user)
-        st.rerun()
+        _render_list(
+            username, user, "Medications", "medications", "medication_details",
+            common=COMMON_MEDICATIONS,
+        )
+        _render_list(username, user, "Foods to avoid", "avoid_foods")
+    # The daily calorie goal now lives only in the Calories tab.

@@ -50,7 +50,8 @@ def show(username):
     user = db.get_user(username)
     today = str(date.today())
 
-    ui.section(f"Hi, {username}", date.today().strftime("%A, %B %-d"))
+    ui.section(f"Hi, {username}", "Here's your day at a glance.",
+               eyebrow=date.today().strftime("%A, %B %-d"))
 
     # 1. First-time setup: nothing can be flagged without a profile.
     if not (user.get("allergies") or user.get("medications") or user.get("avoid_foods")):
@@ -74,13 +75,19 @@ def show(username):
     week_ago = date.today() - timedelta(days=7)
     scans_week = [s for s in user.get("scan_history", []) if (_scan_date(s) or date.min) >= week_ago]
 
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.metric("Calories today", f"{calories} / {goal}")
-        st.progress(min(calories / goal, 1.0) if goal else 0.0)
-    c2.metric("Protein today", f"{protein} g")
-    c3.metric("Scans this week", len(scans_week),
-              delta=f"{sum(s.get('level') == 'avoid' for s in scans_week)} to avoid", delta_color="inverse")
+    to_avoid = sum(s.get("level") == "avoid" for s in scans_week)
+    kcal_left = goal - calories
+    ui.tiles([
+        {"label": "Calories today", "value": calories, "unit": f"/ {goal} kcal",
+         "progress": calories / goal if goal else 0,
+         "sub": f"{kcal_left} kcal left" if kcal_left >= 0 else f"{-kcal_left} kcal over your goal"},
+        {"label": "Protein today", "value": protein, "unit": "g",
+         "sub": f"from {len(log_today)} logged food{'s' if len(log_today) != 1 else ''}"},
+        {"label": "Scans this week", "value": len(scans_week),
+         "sub": f"{to_avoid} marked avoid" if to_avoid else "None marked avoid"},
+        {"label": "Allergies tracked", "value": len(user.get("allergies", [])),
+         "sub": ", ".join(user.get("allergies", [])[:4]) or "Add them in Profile"},
+    ])
 
     # 4. Quick actions.
     b1, b2, b3, b4 = st.columns(4)

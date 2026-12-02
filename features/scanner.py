@@ -12,7 +12,7 @@ import re
 from datetime import datetime
 
 import streamlit as st
-from shared import db
+from shared import db, ui
 from shared.barcode import lookup_barcode_status, read_barcode_from_image
 from shared.safety import check_food, find_match  # matching lives in shared/safety.py
 
@@ -448,7 +448,8 @@ def show(username):
     st.markdown(CSS, unsafe_allow_html=True)
     user = db.get_user(username)
 
-    st.subheader("Check a food")
+    ui.section("Food scanner", "Scan or type a barcode to see if a product is safe for you.",
+               eyebrow="Check")
     form_col, info_col = st.columns([3, 2], gap="large")
     with form_col:
         submitted, mode, code, photo, skip = show_barcode_form(username)

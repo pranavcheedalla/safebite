@@ -20,7 +20,7 @@ ui.apply_style()
 
 @st.fragment
 def show_dashboard(username):
-    ui.stat_strip(db.get_user(username))
+    # The Home tab now shows the overview, so the old stat strip isn't repeated on every tab.
     tab_home, tab_profile, tab_scanner, tab_calories, tab_chat = st.tabs(
         ["Home", "Profile", "Food Scanner", "Calories", "Symptom Checker"],
         key=home.TABS_KEY,
@@ -41,6 +41,7 @@ def show_dashboard(username):
     if tab_chat.open:
         with tab_chat:
             chatbot.show(username)
+    ui.footer()
 
 
 page = st.empty()

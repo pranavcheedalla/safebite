@@ -106,10 +106,66 @@ button[kind="primary"] p, button[kind="primaryFormSubmit"] p { color: #FFFCF5 !i
 .sbx-auth-switch::before, .sbx-auth-switch::after {
   content: ""; height: 1px; background: var(--soft); flex: 1; }
 
-/* ---------- Shared section headings, cards and alerts (used by every tab) ---------- */
-.sbx-section { margin: .4rem 0 .9rem; }
-.stApp .sbx-section h2 { margin: 0; padding: 0; font-size: 1.7rem; }
-.sbx-section .sbx-sub { margin: .15rem 0 0; }
+/* ---------- Main navigation: pill tabs (Streamlit 1.5x+ markup) ---------- */
+.st-key-safebite_main_tabs [role="tablist"] { gap: 6px; padding: 6px; background: var(--card);
+  border: 1.5px solid var(--ink); border-radius: 12px; box-shadow: 3px 3px 0 var(--ink);
+  margin-bottom: 1.2rem; flex-wrap: wrap; }
+.st-key-safebite_main_tabs [data-testid="stTab"] { padding: 8px 16px; border-radius: 8px;
+  border: 1.5px solid transparent; transition: background .12s; }
+.st-key-safebite_main_tabs [data-testid="stTab"]:hover { background: var(--paper); }
+.st-key-safebite_main_tabs [data-testid="stTab"] p { font-family: 'Fraunces', Georgia, serif;
+  font-size: 1.02rem; font-weight: 500; color: var(--muted) !important; }
+.st-key-safebite_main_tabs [data-testid="stTab"][aria-selected="true"] { background: var(--forest);
+  border-color: var(--ink); }
+.st-key-safebite_main_tabs [data-testid="stTab"][aria-selected="true"] p { color: #FFFCF5 !important;
+  font-weight: 700; }
+.st-key-safebite_main_tabs .react-aria-SelectionIndicator { display: none; }
+
+/* ---------- Page headers (one per tab) ---------- */
+.sbx-section { margin: .2rem 0 1.1rem; }
+.stApp .sbx-eyebrow { font-size: .74rem; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--terracotta); font-weight: 600; margin-bottom: 2px; }
+.stApp .sbx-section h2 { margin: 0; padding: 0; font-size: 2.1rem; line-height: 1.1; }
+.sbx-section .sbx-sub { margin: .3rem 0 0; max-width: 90ch; }
+.stApp h3 { font-size: 1.25rem !important; }
+
+/* ---------- Stat cards (numbers with an optional progress bar inside) ---------- */
+.sbx-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px; margin: 4px 0 16px; }
+.sbx-tile { background: var(--card); border: 1.5px solid var(--ink); border-radius: 10px;
+  padding: 14px 18px; box-shadow: 3px 3px 0 var(--ink); }
+.stApp .sbx-tile-l { font-size: .74rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.stApp .sbx-tile-v { font-family: 'Fraunces', serif; font-size: 2rem; font-weight: 700; line-height: 1.15; margin-top: 4px; }
+.stApp .sbx-tile-v small { font-family: 'Inter', sans-serif; font-size: .95rem; font-weight: 500; color: var(--muted); }
+.stApp .sbx-tile-s { font-size: .85rem; color: var(--muted); margin-top: 6px; }
+.sbx-track { height: 8px; border-radius: 6px; background: var(--paper); border: 1px solid var(--soft);
+  margin-top: 10px; overflow: hidden; }
+.sbx-fill { height: 100%; border-radius: 6px; }
+
+/* ---------- Chat bubbles ---------- */
+[data-testid="stChatMessage"] { background: var(--card); border: 1.5px solid var(--ink);
+  border-radius: 10px; box-shadow: 3px 3px 0 var(--soft); padding: .8rem 1rem; margin-bottom: .6rem; }
+[data-testid="stChatInput"] { border: 1.5px solid var(--ink) !important; border-radius: 10px !important;
+  box-shadow: 3px 3px 0 var(--ink); background: #fff !important; }
+
+/* ---------- Bordered containers and dividers match the cards ---------- */
+[class*="st-key-sbx-card"] { border: 1.5px solid var(--ink) !important; background: var(--card);
+  border-radius: 10px !important; box-shadow: 3px 3px 0 var(--ink); padding: 6px 16px !important; }
+.stApp hr { border-color: var(--soft) !important; margin: 1.4rem 0 !important; }
+
+/* ---------- Footer ---------- */
+.sbx-footer { margin-top: 3rem; padding-top: 1rem; border-top: 1.5px solid var(--ink);
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.stApp .sbx-footer, .stApp .sbx-footer div { color: var(--muted); font-size: .82rem; }
+.sbx-footer b { font-family: 'Fraunces', serif; color: var(--forest); }
+
+@media (max-width: 640px) {
+  .stApp .sbx-section h2 { font-size: 1.6rem; }
+  .st-key-safebite_main_tabs [data-testid="stTab"] { padding: 6px 10px; }
+  .stApp .sbx-alert-t { font-size: 1.4rem; }
+}
+
+/* ---------- Shared cards and alerts (used by every tab) ---------- */
 .sbx-card { background: var(--card); border: 1.5px solid var(--ink); border-radius: 10px;
   padding: 14px 18px; box-shadow: 3px 3px 0 var(--ink); margin-bottom: 12px; }
 .stApp .sbx-card-h { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em;
@@ -225,11 +281,38 @@ LEVEL_COLORS = {"avoid": "#B3261E", "caution": "#C77D0A", "safe": "#2E7D4F"}
 LEVEL_LABELS = {"avoid": "Avoid", "caution": "Caution", "safe": "Clear"}
 
 
-def section(title, subtitle=""):
-    """Heading at the top of a tab or block."""
+def section(title, subtitle="", eyebrow=""):
+    """Page header at the top of every tab: small eyebrow, big title, one-line subtitle."""
+    eye = f"<div class='sbx-eyebrow'>{html.escape(eyebrow)}</div>" if eyebrow else ""
     sub = f"<div class='sbx-sub'>{html.escape(subtitle)}</div>" if subtitle else ""
-    st.markdown(f"<div class='sbx-section'><h2>{html.escape(title)}</h2>{sub}</div>",
+    st.markdown(f"<div class='sbx-section'>{eye}<h2>{html.escape(title)}</h2>{sub}</div>",
                 unsafe_allow_html=True)
+
+
+def tiles(items):
+    """Row of stat cards. items: dicts with label, value, and optional unit, sub,
+    progress (0..1+) and color. Progress over 1 turns the bar red."""
+    out = ""
+    for t in items:
+        unit = f" <small>{html.escape(str(t['unit']))}</small>" if t.get("unit") else ""
+        sub = f"<div class='sbx-tile-s'>{html.escape(str(t['sub']))}</div>" if t.get("sub") else ""
+        bar = ""
+        if t.get("progress") is not None:
+            p = max(0.0, float(t["progress"]))
+            color = LEVEL_COLORS["avoid"] if p > 1 else t.get("color", "#1F6B54")
+            bar = (f"<div class='sbx-track'><div class='sbx-fill' "
+                   f"style='width:{min(p, 1) * 100:.0f}%;background:{color}'></div></div>")
+        out += (f"<div class='sbx-tile'><div class='sbx-tile-l'>{html.escape(t['label'])}</div>"
+                f"<div class='sbx-tile-v'>{html.escape(str(t['value']))}{unit}</div>{bar}{sub}</div>")
+    st.markdown(f"<div class='sbx-tiles'>{out}</div>", unsafe_allow_html=True)
+
+
+def footer():
+    st.markdown(
+        "<div class='sbx-footer'><div><b>SafeBite</b> · Eat with confidence, one scan at a time.</div>"
+        "<div>A student project. Not medical advice. Always read the package label.</div></div>",
+        unsafe_allow_html=True,
+    )
 
 
 def card(heading, rows=None, empty="Nothing here yet."):

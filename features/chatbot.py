@@ -19,7 +19,7 @@ Next steps (see TASKS.md): add a real AI reply with the anthropic package.
 import re
 
 import streamlit as st
-from shared import db
+from shared import db, ui
 from shared.emergency import find_emergencies
 
 # ---------------------------------------------------------------------------
@@ -209,15 +209,24 @@ def reset_chat():
 
 
 def show(username):
-    st.header("Symptom Checker")
-    st.caption("Describe how you feel, e.g. *I have a fever, sore throat and no cough*. "
-               "Demo only, not medical advice. In an emergency, call 911.")
+    ui.section("Symptom checker", "Describe how you feel in your own words. "
+               "Demo only, not medical advice. In an emergency, call 911.", eyebrow="Ask")
 
     if "chat_messages" not in st.session_state:
         reset_chat()
 
-    if st.button("Start over", key="chatbot_reset"):
+    if not st.session_state.chat_messages:
+        with st.chat_message("assistant"):
+            st.markdown(
+                "Hi! Tell me what symptoms you have and I'll suggest what might be going on. "
+                "For example:\n\n"
+                "- *I have a fever, sore throat and no cough*\n"
+                "- *I feel nauseous and have stomach cramps*\n"
+                "- *I've had a headache and runny nose since yesterday*"
+            )
+    elif st.button("Start over", key="chatbot_reset"):
         reset_chat()
+        st.rerun(scope="fragment")
 
     for msg in st.session_state.chat_messages:
         with st.chat_message(msg["role"]):
