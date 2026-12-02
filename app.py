@@ -11,7 +11,7 @@ try:
 except ImportError:
     from supabase_auth.errors import AuthError
 
-from features import calories, chatbot, profile, scanner
+from features import calories, chatbot, home, profile, scanner
 from shared import auth, db, supabase_client, ui
 
 st.set_page_config(page_title="SafeBite", page_icon="🥗", layout="wide")
@@ -20,12 +20,15 @@ ui.apply_style()
 
 @st.fragment
 def show_dashboard(username):
-    ui.stat_strip(db.get_user(username))
-    tab_profile, tab_scanner, tab_calories, tab_chat = st.tabs(
-        ["Profile", "Food Scanner", "Calories", "Symptom Checker"],
-        key="safebite_main_tabs",
+    # The Home tab now shows the overview, so the old stat strip isn't repeated on every tab.
+    tab_home, tab_profile, tab_scanner, tab_calories, tab_chat = st.tabs(
+        ["Home", "Profile", "Food Scanner", "Calories", "Symptom Checker"],
+        key=home.TABS_KEY,
         on_change="rerun",
     )
+    if tab_home.open:
+        with tab_home:
+            home.show(username)
     if tab_profile.open:
         with tab_profile:
             profile.show(username)
@@ -38,6 +41,7 @@ def show_dashboard(username):
     if tab_chat.open:
         with tab_chat:
             chatbot.show(username)
+    ui.footer()
 
 
 page = st.empty()
