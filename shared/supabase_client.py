@@ -60,6 +60,67 @@ def create_anon_client():
         ) from exc
 
 
+class _VerifierStorage:
+    """In-memory storage for one OAuth client, so the PKCE code verifier can be read back."""
+
+    def __init__(self):
+        self.items = {}
+
+    def get_item(self, key):
+        return self.items.get(key)
+
+    def set_item(self, key, value):
+        self.items[key] = value
+
+    def remove_item(self, key):
+        self.items.pop(key, None)
+
+
+def _create_pkce_client(storage):
+    from supabase import ClientOptions, create_client
+    from supabase._sync.client import SupabaseException
+
+    url, anon_key, _ = settings()
+    try:
+        return create_client(url, anon_key, ClientOptions(flow_type="pkce", storage=storage,
+                                                          auto_refresh_token=False))
+    except SupabaseException as exc:
+        raise SupabaseConfigurationError(
+            "The Supabase URL or anon key is invalid. Check your Streamlit secrets."
+        ) from exc
+
+
+def start_oauth(provider, redirect_to):
+    """Return (provider sign-in URL, PKCE code verifier) for an OAuth sign-in."""
+    storage = _VerifierStorage()
+    client = _create_pkce_client(storage)
+    response = client.auth.sign_in_with_oauth({"provider": provider, "options": {"redirect_to": redirect_to}})
+    verifier = next((v for k, v in storage.items.items() if k.endswith("-code-verifier")), None)
+    if not verifier:
+        raise SupabaseConfigurationError("Could not start the sign-in flow.")
+    return response.url, verifier
+
+
+def finish_oauth(auth_code, code_verifier):
+    """Exchange the code from the provider redirect for a session and store it."""
+    client = _create_pkce_client(_VerifierStorage())
+    response = client.auth.exchange_code_for_session({"auth_code": auth_code, "code_verifier": code_verifier})
+    return store_auth_response(response)
+
+
+def oauth_provider_enabled(provider):
+    """True if the Supabase project has this sign-in provider switched on."""
+    import httpx
+
+    url, anon_key, _ = settings()
+    try:
+        response = httpx.get(f"{url}/auth/v1/settings", headers={"apikey": anon_key}, timeout=5)
+        response.raise_for_status()
+        return bool(response.json().get("external", {}).get(provider))
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
 def _store_session(session, user=None):
     if session is None:
         clear_session()
@@ -77,7 +138,9 @@ def _store_session(session, user=None):
 
     if user is not None:
         metadata = getattr(user, "user_metadata", None) or {}
-        display_name = metadata.get("display_name", "")
+        # Email sign-ups set display_name; Google accounts provide full_name / name.
+        display_name = (metadata.get("display_name") or metadata.get("full_name")
+                        or metadata.get("name") or "")
         state[USER_KEY] = {
             "id": user.id,
             "email": user.email or "",
