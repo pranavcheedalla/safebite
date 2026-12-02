@@ -36,6 +36,20 @@ class GeminiFoodLookupTests(unittest.TestCase):
         create_client.assert_called_once_with(api_key="test-key")
         client.models.generate_content.assert_called_once()
 
+    def test_busy_model_falls_back_to_the_next_one(self):
+        result = {"name": "Rice (1 cup)", "calories": 205, "protein": 4.3, "notes": "", "ingredients": "rice"}
+        busy = calories.APIError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+        ok = Mock(text=json.dumps(result))
+        client = Mock()
+        client.models.generate_content.side_effect = [busy, ok]
+
+        with patch.object(calories.genai, "Client", return_value=client):
+            nutrition = self.lookup("1 cup rice", "test-key")
+
+        self.assertEqual(nutrition, result)
+        models_tried = [c.kwargs["model"] for c in client.models.generate_content.call_args_list]
+        self.assertEqual(models_tried, calories.GEMINI_MODELS[:2])
+
     def test_lookup_reports_invalid_json(self):
         client = Mock()
         client.models.generate_content.return_value.text = "not valid JSON"
