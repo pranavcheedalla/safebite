@@ -1,8 +1,14 @@
-import streamlit as st
-import requests
+import re
 from datetime import date
+
+import requests
+import streamlit as st
+
 from shared import db, ui
 from shared.safety import allergy_hits as _allergy_hits_in_text
+
+
+OPEN_FOOD_FACTS_SEARCH_URL = "https://world.openfoodfacts.org/cgi/search.pl"
 
 
 def allergy_hits(food, user):
@@ -25,68 +31,73 @@ def show_allergy_alert(food_name, hits):
         f"⚠️ ALLERGY ALERT: {food_name}",
         items,
         "Contains something on your allergy list. Don't eat this unless you're sure it's safe. "
-        "Ingredient data comes from the USDA and may be incomplete, so always check the package label.",
+        "Ingredient data comes from Open Food Facts and may be incomplete, so always check the package label.",
     )
 
-def search_usda_foods(query, api_key):
-    """Search USDA FoodData Central and return food options with serving units."""
-    url = "https://api.nal.usda.gov/fdc/v1/foods/search"
-    params = {
-        "api_key": api_key,
-        "query": query,
-        "pageSize": 10
-    }
+
+def _number(value):
     try:
-        response = requests.get(url, params=params, timeout=10)
-        response.raise_for_status()
-        data = response.json()
-    except requests.exceptions.RequestException as e:
-        st.error(f"Could not connect to nutrition API: {e}")
-        return []
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _serving_grams(serving_size):
+    match = re.search(r"(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml)\b", str(serving_size).lower())
+    if not match:
+        return None
+    amount = float(match.group(1).replace(",", "."))
+    unit = match.group(2)
+    grams = amount * 1000 if unit == "kg" else amount
+    return grams if grams > 0 else None
+
+
+def search_open_food_facts(query):
+    """Search Open Food Facts for foods with nutrition information."""
+    params = {
+        "search_terms": query,
+        "search_simple": 1,
+        "action": "process",
+        "json": 1,
+        "page_size": 10,
+        "fields": (
+            "product_name,brands,nutriments,ingredients_text,serving_size"
+        ),
+    }
+    response = requests.get(
+        OPEN_FOOD_FACTS_SEARCH_URL,
+        params=params,
+        headers={"User-Agent": "SafeBite-StudentProject/1.0"},
+        timeout=10,
+    )
+    response.raise_for_status()
+    data = response.json()
 
     results = []
-    for food in data.get("foods", []):
-        name = food.get("description", "Unknown Food").title()
-        brand = food.get("brandOwner")
+    for food in data.get("products", []):
+        name = (food.get("product_name") or "").strip()
+        if not name:
+            continue
+        brand = food.get("brands")
         if brand:
-            name = f"{name} ({brand.title()})"
+            name = f"{name} ({brand})"
 
-        cals_100g = 0
-        protein_100g = 0
-
-        for nutrient in food.get("foodNutrients", []):
-            n_id = nutrient.get("nutrientId")
-            n_name = nutrient.get("nutrientName", "")
-            unit = nutrient.get("unitName", "")
-
-            # Nutrient ID 1008 is Energy (KCAL), 1003 is Protein (G)
-            if n_id == 1008 or (n_name == "Energy" and unit == "KCAL"):
-                cals_100g = nutrient.get("value", 0)
-            elif n_id == 1003 or n_name == "Protein":
-                protein_100g = nutrient.get("value", 0)
+        nutrients = food.get("nutriments") or {}
+        cals_100g = _number(nutrients.get("energy-kcal_100g"))
+        if cals_100g is None:
+            energy_kj = _number(nutrients.get("energy_100g"))
+            if energy_kj is not None:
+                cals_100g = energy_kj / 4.184
+        if cals_100g is None:
+            continue
+        protein_100g = _number(nutrients.get("proteins_100g")) or 0
 
         # Build unit options (unit label -> grams per 1 unit)
         units = {}
-
-        # 1. Pull branded serving size if available (e.g., "1 cup", "1/4 cup")
-        serving_size = food.get("servingSize")
-        serving_unit = food.get("servingSizeUnit", "").lower()
-        household_text = food.get("householdServingFullText")
-        if serving_size and serving_unit in ("g", "ml", "grm"):
-            label = f"{household_text.title()} ({round(serving_size)}g)" if household_text else f"1 Serving ({round(serving_size)}g)"
-            units[label] = float(serving_size)
-
-        # 2. Pull USDA household measures if available (cups, tbsp, slices, etc.)
-        for measure in food.get("foodMeasures", []):
-            desc = measure.get("disseminationText", "")
-            gram_weight = measure.get("gramWeight")
-            if desc and gram_weight and "quantity not specified" not in desc.lower():
-                units[f"{desc} ({round(gram_weight)}g)"] = float(gram_weight)
-
-        # 3. Always include standard fallback units
-        has_cup = any("cup" in u.lower() for u in units)
-        if not has_cup:
-            units["Cup (approx. 240g)"] = 240.0
+        grams_per_serving = _serving_grams(food.get("serving_size"))
+        if grams_per_serving:
+            units[f"Serving ({round(grams_per_serving)}g)"] = grams_per_serving
+        units["Cup (approx. 240g)"] = 240.0
         units["Ounce (28.3g)"] = 28.35
         units["Gram (1g)"] = 1.0
 
@@ -94,7 +105,7 @@ def search_usda_foods(query, api_key):
             "name": name,
             "calories_100g": round(cals_100g, 1),
             "protein_100g": round(protein_100g, 1),
-            "ingredients": food.get("ingredients") or "",
+            "ingredients": food.get("ingredients_text") or "",
             "units": units,
             "label": f"{name} — {round(cals_100g)} kcal, {round(protein_100g, 1)}g protein (per 100g)"
         })
@@ -138,16 +149,8 @@ def show(username):
              "sub": f"{len(today_log)} food{'s' if len(today_log) != 1 else ''} logged"},
         ])
 
-    # --- API Food Search & Log ---
+    # --- Open Food Facts search & log ---
     st.subheader("Add food")
-
-    try:
-        api_key = st.secrets.get("USDA_API_KEY", "")
-    except Exception:  # no secrets.toml at all raises instead of returning the default
-        api_key = ""
-    if not api_key:
-        st.error("Missing USDA_API_KEY in `.streamlit/secrets.toml`.")
-        return
 
     if "search_results" not in st.session_state:
         st.session_state.search_results = []
@@ -164,10 +167,13 @@ def show(username):
         if query.strip() == "":
             st.warning("Please type a food to search.")
         else:
-            with st.spinner("Searching..."):
-                st.session_state.search_results = search_usda_foods(query.strip(), api_key)
-            if not st.session_state.search_results:
-                st.info("No matching foods found. Try a simpler search term.")
+            try:
+                with st.spinner("Searching Open Food Facts..."):
+                    st.session_state.search_results = search_open_food_facts(query.strip())
+                if not st.session_state.search_results:
+                    st.info("No foods with calorie information found. Try a simpler search term.")
+            except requests.exceptions.RequestException as exc:
+                st.error(f"Could not search Open Food Facts: {exc}")
 
     # Show dropdown if we have search results
     if st.session_state.search_results:

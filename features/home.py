@@ -48,10 +48,11 @@ def needs_attention(user, today):
 
 def show(username):
     user = db.get_user(username)
-    today = str(date.today())
+    current_date = date.today()
+    today = str(current_date)
 
     ui.section(f"Hi, {username}", "Here's your day at a glance.",
-               eyebrow=date.today().strftime("%A, %B %-d"))
+               eyebrow=f"{current_date.strftime('%A, %B')} {current_date.day}")
 
     # 1. First-time setup: nothing can be flagged without a profile.
     if not (user.get("allergies") or user.get("medications") or user.get("avoid_foods")):
