@@ -1,81 +1,52 @@
+import json
 import sys
 import types
 import unittest
 from unittest.mock import Mock, patch
 
-import requests
 import shared
 
-_streamlit_stub = types.ModuleType("streamlit")
 _db_stub = types.ModuleType("shared.db")
-_ui_stub = types.ModuleType("shared.ui")
-with patch.dict(
-    sys.modules,
-    {
-        "streamlit": _streamlit_stub,
-        "shared.db": _db_stub,
-        "shared.ui": _ui_stub,
-    },
-):
-    from features.calories import search_open_food_facts
+with patch.dict(sys.modules, {"shared.db": _db_stub}):
+    from features import calories
 
-for _name, _stub in (("db", _db_stub), ("ui", _ui_stub)):
-    if getattr(shared, _name, None) is _stub:
-        delattr(shared, _name)
+if getattr(shared, "db", None) is _db_stub:
+    delattr(shared, "db")
 
 
-class OpenFoodFactsSearchTests(unittest.TestCase):
-    def test_search_maps_food_data_without_an_api_key(self):
-        response = Mock()
-        response.json.return_value = {
-            "products": [
-                {
-                    "product_name": "Rolled oats",
-                    "brands": "Example Brand",
-                    "nutriments": {
-                        "energy-kcal_100g": 380,
-                        "proteins_100g": 13.2,
-                    },
-                    "ingredients_text": "whole grain oats",
-                    "serving_size": "40 g",
-                }
-            ]
+class GeminiFoodLookupTests(unittest.TestCase):
+    def setUp(self):
+        calories.lookup_food_with_gemini.clear()
+        self.lookup = calories.lookup_food_with_gemini.__wrapped__
+
+    def test_lookup_returns_structured_nutrition_estimate(self):
+        result = {
+            "name": "Cooked white rice (1 cup)",
+            "calories": 205,
+            "protein": 4.3,
+            "notes": "Based on 1 cup cooked rice.",
         }
+        client = Mock()
+        client.models.generate_content.return_value.text = json.dumps(result)
 
-        with patch.object(requests, "get", return_value=response) as get:
-            foods = search_open_food_facts("oats")
+        with patch.object(calories.genai, "Client", return_value=client) as create_client:
+            nutrition = self.lookup("1 cup rice", "test-key")
 
-        self.assertEqual(len(foods), 1)
-        self.assertEqual(foods[0]["name"], "Rolled oats (Example Brand)")
-        self.assertEqual(foods[0]["calories_100g"], 380)
-        self.assertEqual(foods[0]["protein_100g"], 13.2)
-        self.assertEqual(foods[0]["ingredients"], "whole grain oats")
-        self.assertEqual(foods[0]["units"]["Serving (40g)"], 40)
-        params = get.call_args.kwargs["params"]
-        self.assertEqual(params["search_terms"], "oats")
-        self.assertNotIn("api_key", params)
+        self.assertEqual(nutrition, result)
+        create_client.assert_called_once_with(api_key="test-key")
+        client.models.generate_content.assert_called_once()
 
-    def test_search_skips_products_without_calorie_data(self):
-        response = Mock()
-        response.json.return_value = {
-            "products": [
-                {
-                    "product_name": "Unknown nutrition",
-                    "nutriments": {"proteins_100g": 4},
-                },
-                {
-                    "product_name": "Energy in kilojoules",
-                    "nutriments": {"energy_100g": 418.4},
-                },
-            ]
-        }
+    def test_lookup_reports_invalid_json(self):
+        client = Mock()
+        client.models.generate_content.return_value.text = "not valid JSON"
 
-        with patch.object(requests, "get", return_value=response):
-            foods = search_open_food_facts("food")
+        with patch.object(calories.genai, "Client", return_value=client), patch.object(
+            calories.st, "error"
+        ) as show_error:
+            nutrition = self.lookup("rice", "test-key")
 
-        self.assertEqual(len(foods), 1)
-        self.assertEqual(foods[0]["name"], "Energy in kilojoules")
-        self.assertEqual(foods[0]["calories_100g"], 100)
+        self.assertIsNone(nutrition)
+        show_error.assert_called_once()
 
 
 if __name__ == "__main__":
