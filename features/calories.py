@@ -8,6 +8,10 @@ from streamlit.errors import StreamlitSecretNotFoundError
 from shared import db, ui
 from shared.safety import allergy_hits as _allergy_hits_in_text
 
+# "-latest" aliases always point at Google's current model, so they don't get retired.
+# The lite model is fastest; the second is a backup when the first is busy.
+GEMINI_MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash"]
+
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def lookup_food_with_gemini(food_text, api_key):
@@ -37,14 +41,18 @@ def lookup_food_with_gemini(food_text, api_key):
 
     try:
         client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=schema,
-            ),
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=schema,
         )
+        # Try each model in turn: a busy (503) or retired (404) model falls through to the next.
+        for i, model in enumerate(GEMINI_MODELS):
+            try:
+                response = client.models.generate_content(model=model, contents=prompt, config=config)
+                break
+            except APIError as e:
+                if i == len(GEMINI_MODELS) - 1 or getattr(e, "code", None) not in (404, 429, 500, 503):
+                    raise
         return json.loads(response.text)
     except (APIError, json.JSONDecodeError, TypeError, ValueError) as e:
         st.error(f"Could not get nutrition info from Gemini: {e}")
