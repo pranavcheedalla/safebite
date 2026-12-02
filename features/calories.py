@@ -151,8 +151,6 @@ def show(username):
     # Show preview so the user can confirm before logging
     if st.session_state.ai_food_result:
         res = st.session_state.ai_food_result
-        cals = round(res["calories"])
-        protein = round(res["protein"], 1)
 
         hits = allergy_hits(res, user, res.get("typed", ""))
         if hits:
@@ -162,8 +160,21 @@ def show(username):
                 st.toast(f"⚠️ {res['name']} may contain {', '.join(a for a, _, _ in hits)}!", icon="🚨")
             show_allergy_alert(res["name"], hits)
 
-        ui.card("Will log", [(res["name"], f"{cals} kcal · {protein} g protein", "avoid" if hits else None)])
-        st.caption(res.get("notes", ""))
+        # Portion: Gemini estimates the amount typed (or 1 serving); scale it here without a new lookup.
+        amount_col, note_col = st.columns([1, 3], vertical_alignment="bottom")
+        with amount_col:
+            servings = st.number_input(
+                "How many?", min_value=0.25, max_value=20.0, value=1.0, step=0.25,
+                key=f"servings_{res['name']}",
+                help="Multiplies the portion shown. You can also type an amount, e.g. \"2 cups rice\".",
+            )
+        with note_col:
+            st.caption(f"× the portion in the name. {res.get('notes', '')}")
+        cals = round(res["calories"] * servings)
+        protein = round(res["protein"] * servings, 1)
+        log_name = res["name"] if servings == 1 else f"{res['name']} × {servings:g}"
+
+        ui.card("Will log", [(log_name, f"{cals} kcal · {protein} g protein", "avoid" if hits else None)])
 
         confirmed = True
         if hits:
@@ -175,7 +186,7 @@ def show(username):
         if st.button("Add to Log", type="primary", disabled=not confirmed):
             entry = {
                 "date": today_str,
-                "name": res["name"],
+                "name": log_name,
                 "calories": cals,
                 "protein": protein
             }
