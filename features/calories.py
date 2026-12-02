@@ -1,47 +1,31 @@
-import html
-
 import streamlit as st
 import requests
 from datetime import date
-from shared import db
-from features.scanner import find_match
+from shared import db, ui
+from shared.safety import allergy_hits as _allergy_hits_in_text
 
 
 def allergy_hits(food, user):
-    """Allergies from the user's profile found in this food.
+    """Allergies from the user's profile found in this food's ingredients or name.
 
-    Returns a list of (allergy, matched_word, severity). Uses the scanner's
-    matcher, so "milk" also catches whey/casein and "egg" skips "eggplant".
+    Returns a list of (allergy, matched_word, severity). Uses the shared matcher,
+    so "milk" also catches whey/casein and "egg" skips "eggplant".
     """
-    text = f"{food.get('ingredients', '')}, {food.get('name', '')}".lower()
-    details = user.get("allergy_details", {})
-    hits = []
-    for allergy in user.get("allergies", []):
-        word = find_match(allergy, text)
-        if word:
-            severity = str(details.get(allergy.strip().lower(), {}).get("severity", "")).strip()
-            hits.append((allergy, word, severity))
-    return hits
+    return _allergy_hits_in_text(f"{food.get('ingredients', '')}, {food.get('name', '')}", user)
 
 
 def show_allergy_alert(food_name, hits):
     """Big red warning shown as soon as a food with an allergen is selected."""
-    rows = []
+    items = []
     for allergy, word, severity in hits:
-        source = "" if word in (allergy.lower(), allergy.lower().rstrip("s")) else f" (found: {word})"
-        badge = f" <b style='background:#fff;color:#B3261E;padding:1px 8px;border-radius:4px'>{html.escape(severity.upper())}</b>" if severity else ""
-        rows.append(f"<li style='margin:4px 0'><b>{html.escape(allergy.capitalize())}</b>{html.escape(source)}{badge}</li>")
-    st.markdown(
-        "<div style='background:#B3261E;color:#fff;border:3px solid #5C0F0A;border-radius:12px;"
-        "padding:20px 24px;margin:12px 0;box-shadow:5px 5px 0 #5C0F0A'>"
-        "<div style='font-size:2rem;font-weight:800;line-height:1.1;color:#fff'>⚠️ ALLERGY ALERT</div>"
-        f"<div style='font-size:1.1rem;margin:8px 0 4px;color:#fff'><b>{html.escape(food_name)}</b> "
-        "contains something on your allergy list:</div>"
-        f"<ul style='font-size:1.1rem;margin:0;padding-left:22px;color:#fff'>{''.join(rows)}</ul>"
-        "<div style='margin-top:10px;font-size:.95rem;color:#fff'>Do not eat this unless you are sure it is safe. "
-        "Ingredient data comes from the USDA and may be incomplete, so always check the package label.</div>"
-        "</div>",
-        unsafe_allow_html=True,
+        found = "" if word in (allergy.lower(), allergy.lower().rstrip("s")) else f" (found: {word})"
+        items.append((f"{allergy.capitalize()}{found}", severity))
+    ui.alert(
+        "avoid",
+        f"⚠️ ALLERGY ALERT: {food_name}",
+        items,
+        "Contains something on your allergy list. Don't eat this unless you're sure it's safe. "
+        "Ingredient data comes from the USDA and may be incomplete, so always check the package label.",
     )
 
 def search_usda_foods(query, api_key):
@@ -158,7 +142,10 @@ def show(username):
     # --- API Food Search & Log ---
     st.subheader("Search & Add Food")
 
-    api_key = st.secrets.get("USDA_API_KEY", "")
+    try:
+        api_key = st.secrets.get("USDA_API_KEY", "")
+    except Exception:  # no secrets.toml at all raises instead of returning the default
+        api_key = ""
     if not api_key:
         st.error("Missing USDA_API_KEY in `.streamlit/secrets.toml`.")
         return
@@ -234,6 +221,8 @@ def show(username):
                 "calories": calc_cals,
                 "protein": calc_protein
             }
+            if selected_food["ingredients"]:
+                entry["ingredients"] = selected_food["ingredients"]  # lets Home re-check later
             if hits:
                 entry["allergens"] = [a for a, _, _ in hits]
             user["calorie_log"].append(entry)
