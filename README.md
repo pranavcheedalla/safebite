@@ -65,7 +65,7 @@ Do not use real sensitive health data in this student-project demo.
 
 Existing local usernames and passwords are not migrated. Each demo user should create a new account. Supabase settings are required to run the app; do not commit `.streamlit/secrets.toml`.
 
-**Calorie Tracker setup:** food lookup uses Gemini to estimate nutrition. Estimates may be inaccurate and are not an allergy or medical safety check; use the Food Scanner to check product safety.
+**Calorie Tracker setup:** food lookup uses Gemini to estimate nutrition and typical ingredients. Foods whose name or typical ingredients match the user's allergies are flagged before they can be logged. These are AI estimates and may be inaccurate, so they are a helpful warning, not a medical safety check; use the Food Scanner for packaged products and always read the label.
 1. Get an API key from [Google AI Studio](https://aistudio.google.com/apikey).
 2. Add it to `.streamlit/secrets.toml`:
 ```

@@ -49,5 +49,25 @@ class GeminiFoodLookupTests(unittest.TestCase):
         show_error.assert_called_once()
 
 
+class CalorieAllergyCheckTests(unittest.TestCase):
+    user = {"allergies": ["milk", "egg"], "allergy_details": {"milk": {"severity": "Severe"}}}
+
+    def test_allergen_in_typical_ingredients_is_flagged_with_severity(self):
+        food = {"name": "Nutella (2 tbsp)", "ingredients": "sugar, palm oil, hazelnuts, skim milk powder, cocoa"}
+        self.assertEqual(calories.allergy_hits(food, self.user, "nutella"), [("milk", "milk", "Severe")])
+
+    def test_related_ingredient_names_are_flagged(self):
+        food = {"name": "Protein shake (1 bottle)", "ingredients": "water, whey protein, cocoa"}
+        self.assertEqual([a for a, _, _ in calories.allergy_hits(food, self.user)], ["milk"])
+
+    def test_typed_text_is_checked_even_without_ingredients(self):
+        food = {"name": "Scrambled (2 large)", "ingredients": ""}
+        self.assertEqual([a for a, _, _ in calories.allergy_hits(food, self.user, "2 scrambled eggs")], ["egg"])
+
+    def test_eggplant_is_not_egg_and_safe_food_is_clear(self):
+        food = {"name": "Grilled eggplant (1 cup)", "ingredients": "eggplant, olive oil, salt"}
+        self.assertEqual(calories.allergy_hits(food, self.user, "grilled eggplant"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,28 +5,34 @@ from google import genai
 from google.genai.errors import APIError
 from google.genai import types
 from streamlit.errors import StreamlitSecretNotFoundError
-from shared import db
+from shared import db, ui
+from shared.safety import allergy_hits as _allergy_hits_in_text
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def lookup_food_with_gemini(food_text, api_key):
-    """Ask Gemini to clean up the food name and estimate calories and protein."""
+    """Ask Gemini to clean up the food name, estimate calories and protein,
+    and list typical ingredients (used for the allergy check)."""
     schema = {
         "type": "OBJECT",
         "properties": {
             "name": {"type": "STRING"},
             "calories": {"type": "NUMBER"},
             "protein": {"type": "NUMBER"},
-            "notes": {"type": "STRING"}
+            "notes": {"type": "STRING"},
+            "ingredients": {"type": "STRING"}
         },
-        "required": ["name", "calories", "protein", "notes"]
+        "required": ["name", "calories", "protein", "notes", "ingredients"]
     }
 
     prompt = (
         f"Estimate the total calories (kcal) and protein (grams) for this food entry: '{food_text}'. "
         "Fix any spelling typos in 'name' and include the portion size in parentheses "
         "(if no portion was given, assume 1 standard serving). "
-        "Keep 'notes' to a short 1-sentence assumption (e.g., 'Based on 1 cup of 2% milk')."
+        "Keep 'notes' to a short 1-sentence assumption (e.g., 'Based on 1 cup of 2% milk'). "
+        "In 'ingredients', list the typical ingredients of this food as a comma-separated list, "
+        "naming any common allergens plainly (milk, egg, peanut, tree nuts, wheat, soy, fish, "
+        "shellfish, sesame)."
     )
 
     try:
@@ -45,18 +51,34 @@ def lookup_food_with_gemini(food_text, api_key):
         return None
 
 
+def allergy_hits(food, user, typed=""):
+    """Allergies from the user's profile found in the typed text, the food name
+    or its typical ingredients. Returns [(allergy, matched_word, severity), ...].
+    Uses the shared matcher, so "milk" also catches whey/cheese and "egg" skips "eggplant"."""
+    text = f"{typed}, {food.get('name', '')}, {food.get('ingredients', '')}"
+    return _allergy_hits_in_text(text, user)
+
+
+def show_allergy_alert(food_name, hits):
+    """Big red warning shown as soon as a looked-up food matches an allergy."""
+    items = []
+    for allergy, word, severity in hits:
+        found = "" if word in (allergy.lower(), allergy.lower().rstrip("s")) else f" (found: {word})"
+        items.append((f"{allergy.capitalize()}{found}", severity))
+    ui.alert(
+        "avoid",
+        f"⚠️ ALLERGY ALERT: {food_name}",
+        items,
+        "This food usually contains something on your allergy list. Ingredients are an AI estimate "
+        "for a typical version, so check the package label or ask how it was made.",
+    )
+
+
 def show(username):
-    st.header("Calorie & Protein Tracker")
+    ui.section("Calories & Protein", "Log what you eat. Anything matching your allergies is flagged before it's added.",
+               eyebrow="Track")
 
     user = db.get_user(username)
-
-    # Calorie goal
-    current_goal = user.get("calorie_goal", 2000)
-    new_goal = st.number_input("Daily Calorie Goal", min_value=1, value=current_goal)
-
-    if new_goal != current_goal:
-        user["calorie_goal"] = new_goal
-        db.save_user(username, user)
 
     today_str = str(date.today())
     if "calorie_log" not in user:
@@ -68,22 +90,27 @@ def show(username):
     total_calories = round(sum(entry.get("calories", 0) for entry in today_log))
     total_protein = round(sum(entry.get("protein", 0) for entry in today_log), 1)
 
-    col_met1, col_met2 = st.columns(2)
-    with col_met1:
-        goal = user.get("calorie_goal", 2000)
-        st.metric("Today's Total Calories", f"{total_calories} / {goal} kcal")
-        progress_val = min(total_calories / goal, 1.0)
-        st.progress(progress_val)
-        if total_calories > goal:
-            st.warning("You have exceeded your daily calorie goal!")
-
-    with col_met2:
-        st.metric("Today's Total Protein", f"{total_protein} g")
-
-    st.divider()
+    tiles_col, goal_col = st.columns([3, 1], vertical_alignment="bottom")
+    with goal_col:
+        # Calorie goal (the only place it's edited)
+        current_goal = int(user.get("calorie_goal") or 2000)
+        goal = st.number_input("Daily calorie goal", min_value=800, max_value=6000,
+                               value=max(800, min(6000, current_goal)), step=100)
+        if goal != current_goal:
+            user["calorie_goal"] = goal
+            db.save_user(username, user)
+    kcal_left = goal - total_calories
+    with tiles_col:
+        ui.tiles([
+            {"label": "Calories today", "value": total_calories, "unit": f"/ {goal} kcal",
+             "progress": total_calories / goal,
+             "sub": f"{kcal_left} kcal left" if kcal_left >= 0 else f"{-kcal_left} kcal over your goal"},
+            {"label": "Protein today", "value": total_protein, "unit": "g",
+             "sub": f"{len(today_log)} food{'s' if len(today_log) != 1 else ''} logged"},
+        ])
 
     # --- Gemini Food Lookup & Log ---
-    st.subheader("Add Food (AI Lookup)")
+    st.subheader("Add food")
 
     try:
         api_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -96,23 +123,22 @@ def show(username):
     if "ai_food_result" not in st.session_state:
         st.session_state.ai_food_result = None
 
-    col_input, col_btn = st.columns([4, 1])
+    col_input, col_btn = st.columns([4, 1], vertical_alignment="bottom")
     with col_input:
         food_query = st.text_input(
             "What did you eat?",
             placeholder="e.g., 2 cups cooked white rice, 1 cup milk, 100g tofu"
         )
     with col_btn:
-        st.write("")
-        st.write("")
-        lookup_clicked = st.button("Look Up", use_container_width=True)
+        lookup_clicked = st.button("Look up", use_container_width=True)
 
     if lookup_clicked:
         if food_query.strip() == "":
             st.warning("Please type a food first.")
         else:
             with st.spinner("Estimating nutrition..."):
-                st.session_state.ai_food_result = lookup_food_with_gemini(food_query.strip(), api_key)
+                result = lookup_food_with_gemini(food_query.strip(), api_key)
+            st.session_state.ai_food_result = dict(result, typed=food_query.strip()) if result else None
 
     # Show preview so the user can confirm before logging
     if st.session_state.ai_food_result:
@@ -120,35 +146,57 @@ def show(username):
         cals = round(res["calories"])
         protein = round(res["protein"], 1)
 
-        st.info(f"**{res['name']}** — **{cals} kcal** | **{protein} g protein**\n\n_{res['notes']}_")
+        hits = allergy_hits(res, user, res.get("typed", ""))
+        if hits:
+            # Pop-up notice the moment a flagged food comes back, plus the big banner.
+            if st.session_state.get("calories_alerted_for") != res["name"]:
+                st.session_state.calories_alerted_for = res["name"]
+                st.toast(f"⚠️ {res['name']} may contain {', '.join(a for a, _, _ in hits)}!", icon="🚨")
+            show_allergy_alert(res["name"], hits)
 
-        if st.button("Add to Log", type="primary"):
-            user["calorie_log"].append({
+        ui.card("Will log", [(res["name"], f"{cals} kcal · {protein} g protein", "avoid" if hits else None)])
+        st.caption(res.get("notes", ""))
+
+        confirmed = True
+        if hits:
+            confirmed = st.checkbox(
+                f"I understand this may contain {', '.join(a for a, _, _ in hits)} and want to log it anyway",
+                key=f"allergy_confirm_{res['name']}",
+            )
+
+        if st.button("Add to Log", type="primary", disabled=not confirmed):
+            entry = {
                 "date": today_str,
                 "name": res["name"],
                 "calories": cals,
                 "protein": protein
-            })
+            }
+            if res.get("ingredients"):
+                entry["ingredients"] = res["ingredients"]  # lets Home re-check later
+            if hits:
+                entry["allergens"] = [a for a, _, _ in hits]
+            user["calorie_log"].append(entry)
             db.save_user(username, user)
             st.session_state.ai_food_result = None
             st.rerun()
 
-    st.divider()
-
     # --- Today's Foods List ---
-    st.subheader("Today's Foods")
+    st.subheader("Today's food")
     if not today_log:
-        st.info("No foods logged today yet.")
+        ui.card("Today's food", [], empty="Nothing logged yet today. Look up a food above to add it.")
     else:
-        for i, entry in enumerate(user["calorie_log"]):
-            if entry.get("date") == today_str:
-                col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
+        with st.container(key="sbx-card-today-food"):
+            for i, entry in enumerate(user["calorie_log"]):
+                if entry.get("date") == today_str:
+                    col1, col2, col3, col4 = st.columns([3, 1, 1, 1], vertical_alignment="center")
 
-                col1.write(entry.get("name", "Unknown"))
-                col2.write(f"{entry.get('calories', 0)} kcal")
-                col3.write(f"{entry.get('protein', 0)} g")
+                    col1.write(entry.get("name", "Unknown"))
+                    if entry.get("allergens"):
+                        col1.markdown(f":red[**⚠️ Contains {', '.join(entry['allergens'])}**]")
+                    col2.write(f"{entry.get('calories', 0)} kcal")
+                    col3.write(f"{entry.get('protein', 0)} g")
 
-                if col4.button("Remove", key=f"remove_{i}"):
-                    user["calorie_log"].pop(i)
-                    db.save_user(username, user)
-                    st.rerun()
+                    if col4.button("Remove", key=f"remove_{i}"):
+                        user["calorie_log"].pop(i)
+                        db.save_user(username, user)
+                        st.rerun()
