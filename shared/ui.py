@@ -106,6 +106,15 @@ button[kind="primary"] p, button[kind="primaryFormSubmit"] p { color: #FFFCF5 !i
 .sbx-auth-switch::before, .sbx-auth-switch::after {
   content: ""; height: 1px; background: var(--soft); flex: 1; }
 
+/* ---------- Continue with Google ---------- */
+.stApp a.sbx-google { display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: #fff; color: var(--ink) !important; text-decoration: none; font-weight: 600;
+  border: 1.5px solid var(--ink); border-radius: 6px; padding: .6rem 1.1rem;
+  box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
+.stApp a.sbx-google:hover { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+.stApp a.sbx-google:focus-visible { outline: 3px solid var(--terracotta); outline-offset: 2px; }
+.sbx-google-g { font-family: Arial, sans-serif; font-weight: 700; font-size: 1.05rem; color: #4285F4; }
+
 /* ---------- Main navigation: pill tabs (Streamlit 1.5x+ markup) ---------- */
 .st-key-safebite_main_tabs [role="tablist"] { gap: 6px; padding: 6px; background: var(--card);
   border: 1.5px solid var(--ink); border-radius: 12px; box-shadow: 3px 3px 0 var(--ink);

@@ -65,6 +65,13 @@ Do not use real sensitive health data in this student-project demo.
 
 Existing local usernames and passwords are not migrated. Each demo user should create a new account. Supabase settings are required to run the app; do not commit `.streamlit/secrets.toml`.
 
+**Google sign-in setup (optional):** the "Continue with Google" button appears on the sign-in and sign-up screens only once Google is enabled in Supabase. One person with access to the Supabase project does this once:
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), set up the OAuth consent screen, then create an **OAuth client ID** of type **Web application**. Under **Authorized redirect URIs**, add `https://<your-project-ref>.supabase.co/auth/v1/callback`.
+2. In Supabase, go to **Authentication → Sign In / Providers → Google**, turn it on, and paste the Google **Client ID** and **Client Secret**.
+3. In Supabase, go to **Authentication → URL Configuration** and add `http://localhost:8501/**` to **Redirect URLs** (plus your deployed app URL with `/**` if you deploy).
+
+No new secrets are needed in `.streamlit/secrets.toml`. If someone already signed up with email and verified it, signing in with Google using the same address opens that same account and profile.
+
 **Calorie Tracker setup:** food lookup uses Gemini to estimate nutrition and typical ingredients. Foods whose name or typical ingredients match the user's allergies are flagged before they can be logged. These are AI estimates and may be inaccurate, so they are a helpful warning, not a medical safety check; use the Food Scanner for packaged products and always read the label.
 1. Get an API key from [Google AI Studio](https://aistudio.google.com/apikey).
 2. Add it to `.streamlit/secrets.toml`:

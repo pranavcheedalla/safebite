@@ -1,5 +1,10 @@
-"""Supabase email authentication screens and session handling."""
+"""Supabase email and Google authentication screens and session handling."""
+import html
 import logging
+import secrets
+import threading
+import time
+
 import httpx
 import streamlit as st
 try:
@@ -25,6 +30,94 @@ def _log_auth_error(action, error):
 
 def _go(mode):
     st.session_state["auth_mode"] = mode
+
+
+# ---------------------------------------------------------------- Google sign-in
+# Google sends the browser back to the app in a brand-new Streamlit session, so the
+# PKCE code verifier can't live in st.session_state. It is kept server-side, keyed by
+# a random flow id that rides along in the redirect URL, and used once.
+GOOGLE_FLOW_TTL = 600  # seconds a started Google sign-in stays valid
+
+
+@st.cache_resource
+def _pending_oauth_flows():
+    return {"flows": {}, "lock": threading.Lock()}
+
+
+def _remember_flow(flow_id, verifier):
+    store = _pending_oauth_flows()
+    now = time.time()
+    with store["lock"]:
+        for key in [k for k, (_, exp) in store["flows"].items() if exp < now]:
+            del store["flows"][key]
+        store["flows"][flow_id] = (verifier, now + GOOGLE_FLOW_TTL)
+
+
+def _take_flow(flow_id):
+    store = _pending_oauth_flows()
+    with store["lock"]:
+        verifier, expires = store["flows"].pop(flow_id, (None, 0))
+    return verifier if expires >= time.time() else None
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _google_enabled():
+    return supabase_client.oauth_provider_enabled("google")
+
+
+def _google_sign_in_url():
+    """One Google sign-in link per visit, reused across reruns until it expires."""
+    cached = st.session_state.get("google_oauth")
+    if cached and cached["expires"] > time.time():
+        return cached["url"]
+    _, _, site_url = supabase_client.settings()
+    flow_id = secrets.token_urlsafe(16)
+    url, verifier = supabase_client.start_oauth("google", f"{site_url}/?oauth_flow={flow_id}")
+    _remember_flow(flow_id, verifier)
+    st.session_state["google_oauth"] = {"url": url, "expires": time.time() + GOOGLE_FLOW_TTL - 60}
+    return url
+
+
+def _google_button():
+    """'Continue with Google' link, shown only when Google is enabled in Supabase."""
+    try:
+        if not _google_enabled():
+            return
+        url = _google_sign_in_url()
+    except (httpx.HTTPError, supabase_client.SupabaseConfigurationError):
+        return
+    # A plain link in the same tab, so Google sends the user back to this tab.
+    st.markdown(
+        f"<a class='sbx-google' href='{html.escape(url, quote=True)}' target='_self'>"
+        "<span class='sbx-google-g'>G</span>Continue with Google</a>",
+        unsafe_allow_html=True,
+    )
+    st.markdown("<div class='sbx-auth-switch'>or use email</div>", unsafe_allow_html=True)
+
+
+def _handle_google_callback():
+    """Finish a Google sign-in when the browser returns with ?oauth_flow=…&code=…"""
+    params = st.query_params
+    flow_id, code = params.get("oauth_flow"), params.get("code")
+    error = params.get("error_description") or params.get("error")
+    try:
+        if error or not code:
+            raise ValueError(error or "missing code")
+        verifier = _take_flow(flow_id) if flow_id else None
+        if not verifier:
+            raise ValueError("unknown or expired sign-in")
+        if not supabase_client.finish_oauth(code, verifier):
+            raise ValueError("no session returned")
+        st.session_state.pop("google_oauth", None)
+    except (ValueError, AuthError, httpx.HTTPError, supabase_client.SupabaseConfigurationError) as exc:
+        if isinstance(exc, AuthError):
+            _log_auth_error("google", exc)
+        clear_user_state()
+        st.session_state["auth_notice"] = (
+            "Google sign-in didn't finish. Please try again, or sign in with your email."
+        )
+    finally:
+        st.query_params.clear()
 
 
 def _error_message(action):
@@ -72,6 +165,7 @@ def _submit_sign_in():
 
 def _sign_in_screen():
     ui.form_heading("Welcome back", "Sign in to check your food against your profile.")
+    _google_button()
     with st.form("sign_in_form"):
         st.text_input("Email", key="auth_signin_email", autocomplete="email")
         st.text_input("Password", key="auth_signin_password", type="password",
@@ -94,7 +188,8 @@ def _sign_in_screen():
 
 
 def _sign_up_screen():
-    ui.form_heading("Create your account", "Sign up with an email address you can access.")
+    ui.form_heading("Create your account", "Sign up with Google, or with an email address you can access.")
+    _google_button()
     with st.form("sign_up_form"):
         email = st.text_input("Email", autocomplete="email")
         password = st.text_input("Password", type="password",
@@ -143,7 +238,10 @@ def _sign_up_screen():
 
 
 def handle_auth_callback():
-    """Consume one-time Supabase email links before rendering the auth gate."""
+    """Consume one-time Supabase email links and Google sign-in returns before rendering the auth gate."""
+    if "oauth_flow" in st.query_params or "code" in st.query_params:
+        _handle_google_callback()
+        return
     token_hash = st.query_params.get("token_hash")
     flow_type = st.query_params.get("type")
     if not token_hash and not flow_type:
