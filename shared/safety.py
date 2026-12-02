@@ -2,7 +2,7 @@
 SHARED SAFETY CHECKS
 
 One place that decides whether a food is safe for a user, so every tab
-(Scanner, Calories, Home, Symptom Checker) flags the same things the same way.
+(Scanner, Calories, Home) flags the same things the same way.
 
     check_food(product, user) -> (level, reasons)   level: "safe" | "caution" | "avoid"
     allergy_hits(text, user)  -> [(allergy, matched_word, severity), ...]

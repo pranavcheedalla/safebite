@@ -11,7 +11,6 @@ Track your allergies and medications, scan food barcodes, and get warned when a 
 | Profile + Alerts | `features/profile.py` | Audrina |
 | Food Scanner | `features/scanner.py` | Pranav |
 | Calorie Tracker | `features/calories.py` | Vedanth |
-| Symptom Checker (AI chatbot) | `features/chatbot.py` | Tharoon |
 | Medical Files (stretch) | `features/medical_files.py` | ________ |
 
 **Shared code** lives in `shared/`. Ask the group before changing it, since everyone depends on it:
@@ -65,16 +64,6 @@ Do not use real sensitive health data in this student-project demo.
 6. Configure an email sender in Supabase if you need verification emails delivered reliably to users outside the project team.
 
 Existing local usernames and passwords are not migrated. Each demo user should create a new account. Supabase settings are required to run the app; do not commit `.streamlit/secrets.toml`.
-
-**Symptom Checker setup:** the chatbot needs an Anthropic API key.
-1. Get one at [console.anthropic.com](https://console.anthropic.com) (it costs a small amount per message).
-2. Create a file `.streamlit/secrets.toml` in the project folder containing:
-```
-   ANTHROPIC_API_KEY = "sk-ant-..."
-```
-3. **Never commit this file.** It's already in `.gitignore`. Each person uses their own key, or one person shares it privately (not in the repo or group chat).
-
-Without a key, the rest of the app still works.
 
 **Test barcodes:** `3017620422003` (Nutella), `737628064502` (Thai peanut noodles).
 

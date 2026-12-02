@@ -245,7 +245,7 @@ def _render_list(username, user, label, field, details_field=None, common=None):
 
 
 def show(username):
-    ui.section("My profile", "Every check in SafeBite (scans, meals, symptoms) uses what you save here.",
+    ui.section("My profile", "Every check in SafeBite (scans and meals) uses what you save here.",
                eyebrow="You")
     user = db.get_user(username)
 

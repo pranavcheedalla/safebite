@@ -221,7 +221,7 @@ def hero_html():
         ("01", "Profile", "Save allergies, medications and foods to avoid once."),
         ("02", "Scanner", "Check any barcode and get a clear answer."),
         ("03", "Calories", "Log meals against your daily goal."),
-        ("04", "Symptoms", "Chat about how you feel, with your profile in mind."),
+        ("04", "Alerts", "Get warned the moment a scan or meal matches an allergy."),
     ]
     rows = "".join(
         f"<div class='sbx-feat'><div class='sbx-feat-n'>{n}</div>"
@@ -232,7 +232,7 @@ def hero_html():
         "<div class='sbx-hero'>"
         "<div class='sbx-brand'>Safe<i>Bite</i> 🥗</div>"
         "<div><h1>Eat with <i>confidence</i>, one scan at a time.</h1>"
-        "<p class='sbx-lede'>One profile powers four tools, so every check is personal.</p></div>"
+        "<p class='sbx-lede'>One profile powers every check, so each answer is personal.</p></div>"
         f"{ART}"
         f"<div class='sbx-feats'>{rows}</div>"
         "<div class='sbx-fine'>A student project. Not medical advice. Always read the package label.</div>"

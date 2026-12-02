@@ -91,11 +91,10 @@ def show(username):
     ])
 
     # 4. Quick actions.
-    b1, b2, b3, b4 = st.columns(4)
+    b1, b2, b3 = st.columns(3)
     b1.button("📷 Scan a food", on_click=go_to, args=("Food Scanner",), use_container_width=True, key="home_go_scan")
     b2.button("🍽️ Log a meal", on_click=go_to, args=("Calories",), use_container_width=True, key="home_go_log")
-    b3.button("🩺 Check symptoms", on_click=go_to, args=("Symptom Checker",), use_container_width=True, key="home_go_chat")
-    b4.button("👤 Edit profile", on_click=go_to, args=("Profile",), use_container_width=True, key="home_go_profile")
+    b3.button("👤 Edit profile", on_click=go_to, args=("Profile",), use_container_width=True, key="home_go_profile")
 
     # 5. Recent activity.
     left, right = st.columns(2)
